@@ -1,5 +1,6 @@
 import { Navbar } from "@/components/marketing/navbar";
 import { Hero } from "@/components/marketing/hero";
+import { ProductPreview } from "@/components/marketing/product-preview";
 
 export default function Home() {
   return (
@@ -9,10 +10,7 @@ export default function Home() {
       <main>
         <Hero />
 
-        <section
-          id="platform"
-          className="scroll-mt-24"
-        />
+        <ProductPreview />
 
         <section
           id="features"
