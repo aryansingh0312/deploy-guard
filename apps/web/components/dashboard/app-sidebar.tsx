@@ -1,0 +1,156 @@
+
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+
+import { ShieldCheck, X } from "lucide-react";
+
+import { cn } from "@/lib/utils";
+import { dashboardNavigation } from "@/config/dashboard";
+
+interface AppSidebarProps {
+  collapsed?: boolean;
+  onNavigate?: () => void;
+  onClose?: () => void;
+}
+
+export function AppSidebar({
+  collapsed = false,
+  onNavigate,
+  onClose,
+}: AppSidebarProps) {
+  const pathname = usePathname();
+
+  return (
+    <aside
+      className={cn(
+        "flex h-full min-h-0 flex-col border-r bg-sidebar text-sidebar-foreground",
+        collapsed ? "w-18" : "w-64"
+      )}
+    >
+      {/* Brand */}
+      <div
+        className={cn(
+          "flex h-16 shrink-0 items-center border-b px-4",
+          collapsed
+            ? "justify-center"
+            : "justify-between"
+        )}
+      >
+        <Link
+          href="/"
+          aria-label="DeployGuard home"
+          className="flex items-center gap-2.5"
+        >
+          <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+            <ShieldCheck className="size-5" />
+          </div>
+
+          {!collapsed && (
+            <span className="font-heading text-lg font-bold tracking-tight">
+              Deploy
+              <span className="text-primary">Guard</span>
+            </span>
+          )}
+        </Link>
+
+        {onClose && (
+          <button
+            onClick={onClose}
+            aria-label="Close navigation"
+            className="rounded-md p-1.5 hover:bg-accent"
+          >
+            <X className="size-5" />
+          </button>
+        )}
+      </div>
+
+      {/* Navigation */}
+      <nav
+        aria-label="Dashboard navigation"
+        className="flex-1 space-y-6 overflow-y-auto p-3"
+      >
+        {dashboardNavigation.map((group) => (
+          <div key={group.title}>
+            {!collapsed && (
+              <p className="mb-2 px-3 font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                {group.title}
+              </p>
+            )}
+
+            <div className="space-y-1">
+              {group.items.map((item) => {
+                const isActive =
+                  item.href === "/dashboard"
+                    ? pathname === item.href
+                    : pathname === item.href ||
+                      pathname.startsWith(
+                        `${item.href}/`
+                      );
+
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={onNavigate}
+                    title={
+                      collapsed ? item.title : undefined
+                    }
+                    aria-label={item.title}
+                    aria-current={
+                      isActive ? "page" : undefined
+                    }
+                    className={cn(
+                      "flex h-10 items-center gap-3 rounded-lg text-sm font-medium transition-colors",
+                      collapsed
+                        ? "justify-center px-0"
+                        : "px-3",
+                      isActive
+                        ? "bg-primary/10 text-primary"
+                        : "text-muted-foreground hover:bg-accent hover:text-foreground"
+                    )}
+                  >
+                    <item.icon className="size-4 shrink-0" />
+
+                    {!collapsed && (
+                      <span className="truncate">
+                        {item.title}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </nav>
+
+      {/* Temporary workspace identity */}
+      <div className="shrink-0 border-t p-3">
+        <div
+          className={cn(
+            "flex items-center gap-3 rounded-lg p-2",
+            collapsed && "justify-center"
+          )}
+        >
+          <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
+            DG
+          </div>
+
+          {!collapsed && (
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium">
+                Demo workspace
+              </p>
+
+              <p className="truncate text-xs text-muted-foreground">
+                Personal workspace
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+    </aside>
+  );
+}
