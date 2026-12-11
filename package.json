@@ -1,0 +1,11 @@
+{
+  "name": "deployguard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI-powered deployment risk intelligence platform",
+  "scripts": {
+    "dev": "pnpm --filter web dev",
+    "build": "pnpm --filter web build",
+    "lint": "pnpm --filter web lint"
+  }
+}
