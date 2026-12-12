@@ -1,0 +1,143 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum WorkspaceRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum PullRequestState {
+  OPEN
+  CLOSED
+  MERGED
+}
+
+enum WorkflowStatus {
+  QUEUED
+  IN_PROGRESS
+  COMPLETED
+  UNKNOWN
+}
+
+enum WorkflowConclusion {
+  SUCCESS
+  FAILURE
+  CANCELLED
+  SKIPPED
+  TIMED_OUT
+  ACTION_REQUIRED
+  NEUTRAL
+  OTHER
+}
+
+model User {
+  id        String   @id @default(cuid())
+  name      String?
+  email     String   @unique
+  image     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  memberships Membership[]
+}
+
+model Workspace {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  memberships  Membership[]
+  repositories Repository[]
+}
+
+model Membership {
+  id          String        @id @default(cuid())
+  userId      String
+  workspaceId String
+  role        WorkspaceRole @default(MEMBER)
+  createdAt   DateTime      @default(now())
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, workspaceId])
+  @@index([workspaceId])
+}
+
+model Repository {
+  id            String   @id @default(cuid())
+  workspaceId   String
+  githubId      String
+  name          String
+  fullName      String
+  description   String?
+  defaultBranch String   @default("main")
+  isPrivate     Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  workspace    Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  pullRequests PullRequest[]
+  workflowRuns WorkflowRun[]
+
+  @@unique([workspaceId, githubId])
+  @@index([workspaceId, createdAt])
+}
+
+model PullRequest {
+  id           String           @id @default(cuid())
+  repositoryId String
+  githubId     String
+  number       Int
+  title        String
+  state        PullRequestState @default(OPEN)
+  authorLogin  String?
+  headBranch   String
+  baseBranch   String
+  headSha      String
+  additions    Int              @default(0)
+  deletions    Int              @default(0)
+  changedFiles Int              @default(0)
+  openedAt     DateTime
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  repository Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+
+  @@unique([repositoryId, number])
+  @@index([repositoryId, state])
+  @@index([repositoryId, openedAt])
+}
+
+model WorkflowRun {
+  id            String              @id @default(cuid())
+  repositoryId  String
+  githubRunId   String
+  attempt       Int                 @default(1)
+  workflowName  String
+  status        WorkflowStatus
+  conclusion    WorkflowConclusion?
+  rawStatus     String?
+  rawConclusion String?
+  headSha       String
+  branch        String?
+  startedAt     DateTime?
+  completedAt   DateTime?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+
+  repository Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+
+  @@unique([repositoryId, githubRunId, attempt])
+  @@index([repositoryId, createdAt])
+  @@index([repositoryId, conclusion])
+}

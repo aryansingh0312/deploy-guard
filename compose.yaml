@@ -1,0 +1,25 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: deployguard-postgres
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_USER: deployguard
+      POSTGRES_PASSWORD: deployguard_dev_password
+      POSTGRES_DB: deployguard
+
+    ports:
+      - "127.0.0.1:5433:5432"
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U deployguard -d deployguard"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
