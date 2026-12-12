@@ -52,7 +52,7 @@ export function CTA() {
 
           <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
             <Link
-              href="/dashboard"
+              href="/login"
               className="group inline-flex h-12 items-center justify-center gap-2 rounded-lg bg-primary px-6 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
             >
               Explore DeployGuard

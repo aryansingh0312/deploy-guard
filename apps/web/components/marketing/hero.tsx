@@ -60,7 +60,7 @@ export function Hero() {
         <FadeIn delay={0.3}>
           <div className="mt-10 flex flex-wrap items-center justify-center gap-3">
             <Link
-              href="/dashboard"
+              href="/login"
               className="group inline-flex h-12 items-center justify-center gap-2 rounded-lg bg-primary px-6 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
             >
               Get started
