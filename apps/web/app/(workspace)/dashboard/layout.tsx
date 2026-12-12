@@ -5,6 +5,7 @@ import { Suspense } from "react";
 
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { requireUser } from "@/lib/dal/auth";
+import { getCurrentWorkspace } from "@/lib/dal/workspaces";
 
 export const metadata: Metadata = {
   title: "Workspace",
@@ -15,17 +16,26 @@ export const metadata: Metadata = {
 };
 
 async function ProtectedDashboard({
-  children,
+    children,
 }: {
-  children: ReactNode;
+    children: ReactNode;
 }) {
-  await requireUser();
+    const user = await requireUser();
+    const workspace = await getCurrentWorkspace();
 
-  return (
-    <DashboardShell>
-      {children}
-    </DashboardShell>
-  );
+    return (
+        <DashboardShell
+            user={{
+                id: user.id,
+                name: user.name,
+                email: user.email,
+                image: user.image,
+            }}
+            workspace={workspace}
+        >
+            {children}
+        </DashboardShell>
+    );
 }
 
 export default function DashboardLayout({

@@ -9,8 +9,14 @@ import { Logo } from "@/components/shared/logo";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { siteConfig } from "@/config/site";
+import type { AuthenticatedUser } from "@/types/user";
+import { UserMenu } from "@/components/auth/user-menu";
 
-export function Navbar() {
+export function Navbar({
+    user = null,
+}: {
+    user?: AuthenticatedUser | null;
+}) {
     const [open, setOpen] = useState(false);
 
     return (
@@ -38,20 +44,36 @@ export function Navbar() {
                 <div className="hidden items-center gap-3 md:flex">
                     <ThemeToggle />
 
-                    <Link
-                        href="/login"
-                        className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
-                    >
-                        Sign in
-                    </Link>
+                    {user ? (
+                        <>
+                            <Link
+                                href="/dashboard"
+                                className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+                            >
+                                Dashboard
+                                <ArrowUpRight className="size-4" />
+                            </Link>
 
-                    <Link
-                        href="/login"
-                        className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-                    >
-                        Get started
-                        <ArrowUpRight className="size-4" />
-                    </Link>
+                            <UserMenu user={user} />
+                        </>
+                    ) : (
+                        <>
+                            <Link
+                                href="/login"
+                                className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+                            >
+                                Sign in
+                            </Link>
+
+                            <Link
+                                href="/login"
+                                className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+                            >
+                                Get started
+                                <ArrowUpRight className="size-4" />
+                            </Link>
+                        </>
+                    )}
                 </div>
 
                 {/* Mobile controls */}
@@ -93,13 +115,36 @@ export function Navbar() {
                         </Link>
                     ))}
 
-                    <Link
-                        href="/login"
-                        onClick={() => setOpen(false)}
-                        className="block rounded-lg bg-primary px-4 py-3 text-center text-sm font-medium text-primary-foreground"
-                    >
-                        Get started
-                    </Link>
+                    {/* Authentication buttons */}
+                    <div className="space-y-2 border-t pt-4">
+                        {user ? (
+                            <Link
+                                href="/dashboard"
+                                onClick={() => setOpen(false)}
+                                className="block rounded-lg bg-primary px-4 py-3 text-center text-sm font-medium text-primary-foreground"
+                            >
+                                Dashboard
+                            </Link>
+                        ) : (
+                            <>
+                                <Link
+                                    href="/login"
+                                    onClick={() => setOpen(false)}
+                                    className="block rounded-lg px-4 py-3 text-center text-sm font-medium transition-colors hover:bg-accent"
+                                >
+                                    Sign in
+                                </Link>
+
+                                <Link
+                                    href="/login"
+                                    onClick={() => setOpen(false)}
+                                    className="block rounded-lg bg-primary px-4 py-3 text-center text-sm font-medium text-primary-foreground"
+                                >
+                                    Get started
+                                </Link>
+                            </>
+                        )}
+                    </div>
                 </nav>
             )}
         </header>

@@ -8,8 +8,11 @@ import {
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
 import { Breadcrumbs } from "./breadcrumbs";
+import { UserMenu } from "@/components/auth/user-menu";
+import type { AuthenticatedUser } from "@/types/user";
 
 interface AppHeaderProps {
+  user: AuthenticatedUser;  
   collapsed: boolean;
   onToggleSidebar: () => void;
   onOpenMobile: () => void;
@@ -19,6 +22,7 @@ export function AppHeader({
   collapsed,
   onToggleSidebar,
   onOpenMobile,
+  user,
 }: AppHeaderProps) {
   return (
     <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-4 border-b bg-background/90 px-4 backdrop-blur-xl md:px-6">
@@ -55,6 +59,7 @@ export function AppHeader({
         </span>
 
         <ThemeToggle />
+        <UserMenu user={user} />
       </div>
     </header>
   );

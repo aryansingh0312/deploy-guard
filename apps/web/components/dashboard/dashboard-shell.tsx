@@ -2,108 +2,118 @@
 "use client";
 
 import {
-  useEffect,
-  useRef,
-  useState,
+    useEffect,
+    useRef,
+    useState,
 } from "react";
 
 import type { ReactNode } from "react";
 
 import { AppSidebar } from "./app-sidebar";
 import { AppHeader } from "./app-header";
+import type { AuthenticatedUser } from "@/types/user";
+import type { WorkspaceSummary } from "@/types/workspace";
 
 interface DashboardShellProps {
-  children: ReactNode;
+    children: ReactNode;
+    user: AuthenticatedUser;
+    workspace: WorkspaceSummary;
 }
 
 export function DashboardShell({
-  children,
+    children,
+    user,
+    workspace,
 }: DashboardShellProps) {
-  const [collapsed, setCollapsed] = useState(false);
+    const [collapsed, setCollapsed] = useState(false);
 
-  const dialogRef = useRef<HTMLDialogElement>(null);
+    const dialogRef = useRef<HTMLDialogElement>(null);
 
-  function openMobileNavigation() {
-    const dialog = dialogRef.current;
+    function openMobileNavigation() {
+        const dialog = dialogRef.current;
 
-    if (dialog && !dialog.open) {
-      dialog.showModal();
+        if (dialog && !dialog.open) {
+            dialog.showModal();
+        }
     }
-  }
 
-  function closeMobileNavigation() {
-    dialogRef.current?.close();
-  }
-
-  useEffect(() => {
-    const mediaQuery = window.matchMedia(
-      "(min-width: 768px)"
-    );
-
-    function handleResize(
-      event: MediaQueryListEvent
-    ) {
-      if (event.matches) {
+    function closeMobileNavigation() {
         dialogRef.current?.close();
-      }
     }
 
-    mediaQuery.addEventListener(
-      "change",
-      handleResize
-    );
+    useEffect(() => {
+        const mediaQuery = window.matchMedia(
+            "(min-width: 768px)"
+        );
 
-    return () => {
-      mediaQuery.removeEventListener(
-        "change",
-        handleResize
-      );
-    };
-  }, []);
+        function handleResize(
+            event: MediaQueryListEvent
+        ) {
+            if (event.matches) {
+                dialogRef.current?.close();
+            }
+        }
 
-  return (
-    <div className="flex h-dvh overflow-hidden bg-background">
+        mediaQuery.addEventListener(
+            "change",
+            handleResize
+        );
 
-      {/* Desktop sidebar */}
-      <div className="hidden shrink-0 md:block">
-        <AppSidebar collapsed={collapsed} />
-      </div>
+        return () => {
+            mediaQuery.removeEventListener(
+                "change",
+                handleResize
+            );
+        };
+    }, []);
 
-      {/* Mobile navigation */}
-      <dialog
-        ref={dialogRef}
-        aria-label="Mobile dashboard navigation"
-        onClick={(event) => {
-          if (event.target === event.currentTarget) {
-            closeMobileNavigation();
-          }
-        }}
-        className="fixed inset-y-0 left-0 m-0 h-dvh max-h-none w-64 max-w-[85vw] overflow-hidden bg-sidebar text-sidebar-foreground backdrop:bg-black/60 md:hidden"
-      >
-        <div className="h-full">
-          <AppSidebar
-            onNavigate={closeMobileNavigation}
-            onClose={closeMobileNavigation}
-          />
+    return (
+        <div className="flex h-dvh overflow-hidden bg-background">
+
+            {/* Desktop sidebar */}
+            <div className="hidden shrink-0 md:block">
+                <AppSidebar
+                         collapsed={collapsed}
+                         workspace={workspace} />
+            </div>
+
+            {/* Mobile navigation */}
+            <dialog
+                ref={dialogRef}
+                aria-label="Mobile dashboard navigation"
+                onClick={(event) => {
+                    if (event.target === event.currentTarget) {
+                        closeMobileNavigation();
+                    }
+                }}
+                className="fixed inset-y-0 left-0 m-0 h-dvh max-h-none w-64 max-w-[85vw] overflow-hidden bg-sidebar text-sidebar-foreground backdrop:bg-black/60 md:hidden"
+            >
+                <div className="h-full">
+                    <AppSidebar
+                        workspace={workspace}
+                        onNavigate={closeMobileNavigation}
+                        onClose={closeMobileNavigation}
+                    />
+                </div>
+            </dialog>
+
+            {/* Application content */}
+            <div className="flex min-w-0 flex-1 flex-col">
+                <AppHeader
+                    user = {user}
+                    collapsed={collapsed}
+                    onToggleSidebar={() =>
+                        setCollapsed((previous) => !previous)
+                    }
+                    onOpenMobile={openMobileNavigation}
+                />
+
+                <main className="min-h-0 flex-1 overflow-y-auto">
+                    <div className="mx-auto max-w-[1600px] p-4 md:p-6 lg:p-8">
+                        {children}
+                    </div>
+                </main>
+            </div>
         </div>
-      </dialog>
-
-      {/* Application content */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <AppHeader
-          collapsed={collapsed}
-          onToggleSidebar={() =>
-            setCollapsed((previous) => !previous)
-          }
-          onOpenMobile={openMobileNavigation}
-        />
-
-        <main className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto max-w-[1600px] p-4 md:p-6 lg:p-8">
-            {children}
-          </div>
-        </main>
-      </div>
-    </div>
-  );
+    );
 }
