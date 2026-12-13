@@ -20,9 +20,7 @@ export const metadata: Metadata = {
 async function RepositoriesContent() {
     const workspace = await getCurrentWorkspace();
 
-    const repositories = await getRepositories(
-        workspace.id
-    );
+    const repositories = await getRepositories(workspace.id);
 
     return (
         <div className="space-y-6">

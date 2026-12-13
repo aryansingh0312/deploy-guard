@@ -55,7 +55,7 @@ export function AppHeader({
 
       <div className="flex shrink-0 items-center gap-3">
         <span className="hidden rounded-full border bg-muted px-3 py-1 text-xs text-muted-foreground sm:inline">
-          Demo mode
+          Development
         </span>
 
         <ThemeToggle />

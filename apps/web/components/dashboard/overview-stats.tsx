@@ -1,45 +1,58 @@
+
 import {
-  GitBranch,
-  Activity,
-  ShieldAlert,
-  CheckCircle,
+    GitBranch,
+    GitPullRequest,
+    Workflow,
+    Activity,
 } from "lucide-react";
 
 import { MetricCard } from "./metric-card";
-import { overviewStats } from "@/data/mock-overview";
+import type { DashboardStats } from "@/types/dashboard";
 
-export function OverviewStats() {
-  return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      <MetricCard
-        title="Repositories"
-        value={overviewStats.repositories}
-        description="Connected repositories"
-        icon={GitBranch}
-      />
+interface OverviewStatsProps {
+    stats: DashboardStats;
+}
 
-      <MetricCard
-        title="Assessments"
-        value={overviewStats.assessments}
-        description="Total risk assessments"
-        icon={Activity}
-      />
+export function OverviewStats({
+    stats,
+}: OverviewStatsProps) {
+    return (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <MetricCard
+                title="Repositories"
+                value={String(stats.repositories)}
+                description="Connected repositories"
+                icon={GitBranch}
+            />
 
-      <MetricCard
-        title="High risk"
-        value={overviewStats.highRisk}
-        description="Assessments requiring review"
-        icon={ShieldAlert}
-        valueClassName="text-danger"
-      />
+            <MetricCard
+                title="Open pull requests"
+                value={String(stats.openPullRequests)}
+                description="Awaiting review or merge"
+                icon={GitPullRequest}
+            />
 
-      <MetricCard
-        title="CI success rate"
-        value={`${overviewStats.ciSuccessRate}%`}
-        description="Illustrative overall success rate"
-        icon={CheckCircle}
-        valueClassName="text-success"
-      />
-    </div>
-  );
+            <MetricCard
+                title="CI workflow runs"
+                value={String(stats.workflowRuns)}
+                description="Recorded workflow attempts"
+                icon={Workflow}
+            />
+
+            <MetricCard
+                title="CI success rate"
+                value={
+                    stats.ciSuccessRate === null
+                        ? "—"
+                        : `${stats.ciSuccessRate}%`
+                }
+                description={
+                    stats.ciSuccessRate === null
+                        ? "No completed runs yet"
+                        : "Successful completed runs"
+                }
+                icon={Activity}
+            />
+        </div>
+    );
 }

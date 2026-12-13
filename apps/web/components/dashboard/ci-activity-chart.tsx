@@ -2,113 +2,126 @@
 "use client";
 
 import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
+    BarChart,
+    Bar,
+    XAxis,
+    YAxis,
+    CartesianGrid,
+    Tooltip,
+    ResponsiveContainer,
+    Legend,
 } from "recharts";
 
-import { ciActivity } from "@/data/mock-overview";
+import type { CIActivityPoint } from "@/types/dashboard";
 
-export function CIActivityChart() {
-  return (
-    <section className="min-w-0 rounded-xl border bg-card p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold">
-            CI activity
-          </h2>
+interface CIActivityChartProps {
+    data: CIActivityPoint[];
+}
 
-          <p className="mt-1 text-xs text-muted-foreground">
-            Example pipeline activity over seven days
-          </p>
-        </div>
+function formatDate(value: string) {
+    return new Date(`${value}T00:00:00Z`).toLocaleDateString(
+        "en-US",
+        {
+            month: "short",
+            day: "numeric",
+            timeZone: "UTC",
+        }
+    );
+}
 
-        <div className="flex gap-4 text-xs text-muted-foreground">
-          <span className="flex items-center gap-2">
-            <span className="size-2 rounded-full bg-success" />
-            Passed
-          </span>
+export function CIActivityChart({
+    data,
+}: CIActivityChartProps) {
+    const hasActivity = data.some(
+        (day) => day.passed + day.failed + day.other > 0
+    );
 
-          <span className="flex items-center gap-2">
-            <span className="size-2 rounded-full bg-danger" />
-            Failed
-          </span>
-        </div>
-      </div>
+    return (
+        <section className="rounded-xl border bg-card p-5 sm:p-6">
+            <div className="mb-6">
+                <h2 className="font-heading text-lg font-semibold">
+                    CI activity
+                </h2>
 
-      <div className="mt-8 h-64 w-full">
-        <ResponsiveContainer
-          width="100%"
-          height="100%"
-        >
-          <BarChart data={ciActivity}>
-            <CartesianGrid
-              vertical={false}
-              stroke="var(--border)"
-              strokeDasharray="4 4"
-            />
+                <p className="mt-1 text-sm text-muted-foreground">
+                    Workflow outcomes over the last seven days (UTC).
+                </p>
+            </div>
 
-            <XAxis
-              dataKey="date"
-              axisLine={false}
-              tickLine={false}
-              tick={{
-                fill: "var(--muted-foreground)",
-                fontSize: 11,
-              }}
-            />
+            <div className="h-[300px] w-full min-w-0">
+                <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={data}>
+                        <CartesianGrid
+                            stroke="var(--border)"
+                            strokeDasharray="3 3"
+                            vertical={false}
+                        />
 
-            <YAxis
-              width={30}
-              allowDecimals={false}
-              axisLine={false}
-              tickLine={false}
-              tick={{
-                fill: "var(--muted-foreground)",
-                fontSize: 11,
-              }}
-            />
+                        <XAxis
+                            dataKey="date"
+                            tickFormatter={formatDate}
+                            stroke="var(--muted-foreground)"
+                            fontSize={12}
+                            tickLine={false}
+                            axisLine={false}
+                        />
 
-            <Tooltip
-              cursor={{
-                fill: "var(--muted)",
-                opacity: 0.3,
-              }}
-              contentStyle={{
-                background: "var(--card)",
-                border: "1px solid var(--border)",
-                borderRadius: "10px",
-                color: "var(--foreground)",
-              }}
-              itemStyle={{
-                color: "var(--foreground)",
-              }}
-            />
+                        <YAxis
+                            allowDecimals={false}
+                            domain={[0, (max: number) => Math.max(1, max)]}
+                            stroke="var(--muted-foreground)"
+                            fontSize={12}
+                            tickLine={false}
+                            axisLine={false}
+                        />
 
-            <Bar
-              dataKey="passed"
-              name="Passed"
-              fill="var(--success)"
-              radius={[4, 4, 0, 0]}
-              maxBarSize={24}
-              isAnimationActive={false}
-            />
+                        <Tooltip
+                            labelFormatter={(label) =>
+                                formatDate(String(label))
+                            }
+                            cursor={{
+                                fill: "var(--muted)",
+                                opacity: 0.3,
+                            }}
+                            contentStyle={{
+                                background: "var(--popover)",
+                                border: "1px solid var(--border)",
+                                borderRadius: "10px",
+                                color: "var(--popover-foreground)",
+                            }}
+                        />
 
-            <Bar
-              dataKey="failed"
-              name="Failed"
-              fill="var(--danger)"
-              radius={[4, 4, 0, 0]}
-              maxBarSize={24}
-              isAnimationActive={false}
-            />
-          </BarChart>
-        </ResponsiveContainer>
-      </div>
-    </section>
-  );
+                        <Legend />
+
+                        <Bar
+                            dataKey="passed"
+                            name="Passed"
+                            fill="#10b981"
+                            radius={[4, 4, 0, 0]}
+                        />
+
+                        <Bar
+                            dataKey="failed"
+                            name="Failed"
+                            fill="#f43f5e"
+                            radius={[4, 4, 0, 0]}
+                        />
+
+                        <Bar
+                            dataKey="other"
+                            name="Other"
+                            fill="#71717a"
+                            radius={[4, 4, 0, 0]}
+                        />
+                    </BarChart>
+                </ResponsiveContainer>
+            </div>
+
+            {!hasActivity && (
+                <p className="mt-3 text-center text-xs text-muted-foreground">
+                    No completed workflow activity recorded.
+                </p>
+            )}
+        </section>
+    );
 }
