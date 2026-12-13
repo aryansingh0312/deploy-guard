@@ -1,15 +1,134 @@
-﻿import type { Metadata } from "next";
-import { ModulePlaceholder } from "@/components/dashboard/module-placeholder";
+﻿
+import type { Metadata } from "next";
+import { Suspense } from "react";
+
+import { PageHeader } from "@/components/dashboard/page-header";
+import { CIActivityChart } from "@/components/dashboard/ci-activity-chart";
+
+import { WorkflowStats } from "@/components/ci-history/workflow-stats";
+import { WorkflowTable } from "@/components/ci-history/workflow-table";
+import { WorkflowFilters } from "@/components/ci-history/workflow-filters";
+
+import { Pagination } from "@/components/shared/pagination";
+
+import { getCurrentWorkspace } from "@/lib/dal/workspaces";
+import { getRepositories } from "@/lib/dal/repositories";
+import { getCIActivity } from "@/lib/dal/dashboard";
+
+import {
+    getWorkflowRuns,
+    getWorkflowRunStats,
+} from "@/lib/dal/workflow-runs";
+
+import {
+    getSingleParam,
+    parsePage,
+    parseWorkflowStatus,
+    parseWorkflowConclusion,
+    type SearchParams,
+} from "@/lib/search-params";
+
+import CIHistoryLoading from "./loading";
 
 export const metadata: Metadata = {
-  title: "CI history",
+    title: "CI History",
 };
 
-export default function Page() {
-  return (
-    <ModulePlaceholder
-      title="CI history"
-      description="Explore historical pipeline activity."
-    />
-  );
+interface CIHistoryPageProps {
+    searchParams: Promise<SearchParams>;
+}
+
+async function CIHistoryContent({
+    searchParams,
+}: CIHistoryPageProps) {
+    const params = await searchParams;
+
+    const workspace = await getCurrentWorkspace();
+
+    const search =
+        getSingleParam(params.q)?.trim().slice(0, 200) ||
+        undefined;
+
+    const status = parseWorkflowStatus(params.status);
+
+    const conclusion = parseWorkflowConclusion(
+        params.conclusion
+    );
+
+    const repositoryId =
+        getSingleParam(params.repository) || undefined;
+
+    const page = parsePage(params.page);
+
+    const [stats, repositories, activity, result] =
+        await Promise.all([
+            getWorkflowRunStats(workspace.id),
+
+            getRepositories(workspace.id),
+
+            getCIActivity(workspace.id),
+
+            getWorkflowRuns(workspace.id, {
+                search,
+                status,
+                conclusion,
+                repositoryId,
+                page,
+                pageSize: 10,
+            }),
+        ]);
+
+    const repositoryOptions = repositories.map(
+        (repository) => ({
+            id: repository.id,
+            name: repository.name,
+        })
+    );
+
+    const filters = {
+        search,
+        status,
+        conclusion,
+        repositoryId,
+    };
+
+    return (
+        <div className="space-y-6">
+            <PageHeader
+                title="CI History"
+                description="Monitor workflow executions and pipeline performance across your engineering workspace."
+            />
+
+            <WorkflowStats stats={stats} />
+
+            <CIActivityChart data={activity} />
+
+            <WorkflowFilters
+                key={JSON.stringify(filters)}
+                repositories={repositoryOptions}
+                filters={filters}
+            />
+
+            <WorkflowTable runs={result.items} />
+
+            <Pagination
+                page={result.page}
+                pageSize={result.pageSize}
+                total={result.total}
+                totalPages={result.totalPages}
+            />
+        </div>
+    );
+}
+
+export default function CIHistoryPage({
+    searchParams,
+}: CIHistoryPageProps) {
+    return (
+        <Suspense fallback={<CIHistoryLoading />}>
+            <CIHistoryContent
+                searchParams={searchParams}
+            />
+        </Suspense>
+    );
 }

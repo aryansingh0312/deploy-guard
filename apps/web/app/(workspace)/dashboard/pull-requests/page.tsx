@@ -1,15 +1,114 @@
-﻿import type { Metadata } from "next";
-import { ModulePlaceholder } from "@/components/dashboard/module-placeholder";
+﻿
+import type { Metadata } from "next";
+import { Suspense } from "react";
+
+import { PageHeader } from "@/components/dashboard/page-header";
+
+import { PullRequestStats } from "@/components/pull-requests/pull-request-stats";
+import { PullRequestTable } from "@/components/pull-requests/pull-request-table";
+import { PullRequestFilters } from "@/components/pull-requests/pull-request-filters";
+
+import { Pagination } from "@/components/shared/pagination";
+
+import { getCurrentWorkspace } from "@/lib/dal/workspaces";
+import { getRepositories } from "@/lib/dal/repositories";
+
+import {
+    getPullRequests,
+    getPullRequestStats,
+} from "@/lib/dal/pull-requests";
+
+import {
+    getSingleParam,
+    parsePage,
+    parsePullRequestState,
+    type SearchParams,
+} from "@/lib/search-params";
+
+import PullRequestsLoading from "./loading";
 
 export const metadata: Metadata = {
-  title: "Pull requests",
+    title: "Pull requests",
 };
 
-export default function Page() {
-  return (
-    <ModulePlaceholder
-      title="Pull requests"
-      description="Explore pull requests and code changes."
-    />
-  );
+interface PullRequestsPageProps {
+    searchParams: Promise<SearchParams>;
+}
+
+async function PullRequestsContent({
+    searchParams,
+}: PullRequestsPageProps) {
+    const params = await searchParams;
+
+    const workspace = await getCurrentWorkspace();
+
+    const search =
+        getSingleParam(params.q)?.trim().slice(0, 200);
+
+    const state = parsePullRequestState(params.state);
+
+    const repositoryId = getSingleParam(params.repository);
+
+    const page = parsePage(params.page);
+
+    const [stats, repositories, result] =
+        await Promise.all([
+            getPullRequestStats(workspace.id),
+
+            getRepositories(workspace.id),
+
+            getPullRequests(workspace.id, {
+                search,
+                state,
+                repositoryId,
+                page,
+                pageSize: 10,
+            }),
+        ]);
+
+    const repositoryOptions = repositories.map(
+        (repository) => ({
+            id: repository.id,
+            name: repository.name,
+        })
+    );
+
+    return (
+        <div className="space-y-6">
+            <PageHeader
+                title="Pull requests"
+                description="Monitor code changes across your engineering workspace."
+            />
+
+            <PullRequestStats stats={stats} />
+
+            <PullRequestFilters
+                key={search ?? ""}
+                repositories={repositoryOptions}
+            />
+
+            <PullRequestTable
+                pullRequests={result.items}
+            />
+
+            <Pagination
+                page={result.page}
+                pageSize={result.pageSize}
+                total={result.total}
+                totalPages={result.totalPages}
+            />
+        </div>
+    );
+}
+
+export default function PullRequestsPage({
+    searchParams,
+}: PullRequestsPageProps) {
+    return (
+        <Suspense fallback={<PullRequestsLoading />}>
+            <PullRequestsContent
+                searchParams={searchParams}
+            />
+        </Suspense>
+    );
 }
