@@ -1,8 +1,6 @@
-﻿
+
 import type { Metadata } from "next";
 import { Suspense } from "react";
-
-import { PageHeader } from "@/components/dashboard/page-header";
 
 import {
     WorkspaceProfileForm,
@@ -33,23 +31,16 @@ async function SettingsContent() {
     );
 
     return (
-        <div className="space-y-8">
-            <PageHeader
-                title="Settings"
-                description="Manage your workspace preferences and configuration."
+        <div className="space-y-6">
+            <WorkspaceProfileForm
+                key={workspace.id}
+                workspace={workspace}
+                canEdit={canEdit}
             />
 
-            <div className="max-w-4xl space-y-6">
-                <WorkspaceProfileForm
-                    key={workspace.id}
-                    workspace={workspace}
-                    canEdit={canEdit}
-                />
-
-                <WorkspaceInformation
-                    workspace={workspace}
-                />
-            </div>
+            <WorkspaceInformation
+                workspace={workspace}
+            />
         </div>
     );
 }
