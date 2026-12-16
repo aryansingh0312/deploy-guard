@@ -40,6 +40,14 @@ pnpm --filter web github:check
 
 The checker reads the web package's .env and inherited environment. It checks field formats and parses the RSA private key locally. Success cannot establish that GitHub accepts the credentials or that the key belongs to this app. Restart the dev server after editing the environment.
 
+## Verify the GitHub App identity (J3)
+
+After the local check passes, run `pnpm --filter web github:verify` from the repository root. This signs a short-lived RS256 JWT using the local key and sends it to GitHub's [authenticated app endpoint](https://docs.github.com/en/rest/apps/apps#get-the-authenticated-app). Success confirms the app ID and slug. The client secret and private key stay local. This check does not install the app or test repository access.
+
+If GitHub returns 401, check the system clock and that the client ID and signing key belong to the same app. For an identity mismatch, check the numeric app ID and slug. Keep tokens and keys out of logs.
+
+The server-only token helper takes a workspace ID and a local binding ID. It requires repository connection permission and an active binding. It requests read-only access across repositories granted to that installation. Future repository selection must still enforce workspace ownership. No token is stored in the database. Rate-limited calls expose a retry delay to the server caller without automatically repeating requests.
+
 ## Planned verification flow
 
 The installation setup redirect supplies an untrusted installation ID. Require a single-use expiring state tied to the initiating session and workspace, then start a separate user authorization flow with fresh state. Match the authorized GitHub user ID to the signed-in account, check installation access and repository grants, and recheck workspace permission before binding. For the personal MVP restrict binding to the user's own GitHub account. Reject conflicting bindings. Use short-lived installation tokens for later sync.
