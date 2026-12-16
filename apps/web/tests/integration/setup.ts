@@ -35,6 +35,7 @@ beforeEach(async () => {
         prisma.workflowRun.deleteMany(),
         prisma.pullRequest.deleteMany(),
         prisma.repository.deleteMany(),
+        prisma.gitHubInstallation.deleteMany(),
         prisma.membership.deleteMany(),
         prisma.workspace.deleteMany(),
         prisma.session.deleteMany(),

@@ -17,6 +17,17 @@ enum WorkspaceRole {
   MEMBER
 }
 
+enum GitHubInstallationStatus {
+  ACTIVE
+  SUSPENDED
+  REVOKED
+}
+
+enum GitHubAccountType {
+  USER
+  ORGANIZATION
+}
+
 enum PullRequestState {
   OPEN
   CLOSED
@@ -116,8 +127,9 @@ model Workspace {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  memberships  Membership[]
-  repositories Repository[]
+  memberships         Membership[]
+  repositories        Repository[]
+  githubInstallations GitHubInstallation[]
 }
 
 model Membership {
@@ -138,23 +150,48 @@ model Membership {
 // GITHUB REPOSITORIES
 // ==========================================
 
-model Repository {
-  id            String   @id @default(cuid())
-  workspaceId   String
-  githubId      String
-  name          String
-  fullName      String
-  description   String?
-  defaultBranch String   @default("main")
-  isPrivate     Boolean  @default(false)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+// Create only after verifying the installation with GitHub.
+model GitHubInstallation {
+  id                String                   @id @default(cuid())
+  workspaceId       String
+  installationId    String                   @unique
+  accountId         String
+  accountLogin      String
+  accountType       GitHubAccountType
+  status            GitHubInstallationStatus
+  lastVerifiedAt    DateTime
+  lastSyncAt        DateTime?
+  lastSyncErrorCode String?                  @db.VarChar(64)
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
 
-  workspace    Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  pullRequests PullRequest[]
-  workflowRuns WorkflowRun[]
+  workspace    Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  repositories Repository[]
+
+  // Required by the repository foreign key to enforce workspace isolation.
+  @@unique([workspaceId, id])
+}
+
+model Repository {
+  id                   String   @id @default(cuid())
+  workspaceId          String
+  githubInstallationId String?
+  githubId             String
+  name                 String
+  fullName             String
+  description          String?
+  defaultBranch        String   @default("main")
+  isPrivate            Boolean  @default(false)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  workspace          Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  githubInstallation GitHubInstallation? @relation(fields: [workspaceId, githubInstallationId], references: [workspaceId, id], onDelete: NoAction, onUpdate: NoAction)
+  pullRequests       PullRequest[]
+  workflowRuns       WorkflowRun[]
 
   @@unique([workspaceId, githubId])
+  @@index([workspaceId, githubInstallationId])
   @@index([workspaceId, createdAt])
 }
 
