@@ -58,12 +58,18 @@ The [GitHub installation URL](https://docs.github.com/en/apps/sharing-github-app
 
 1. Set `AUTH_URL` to the application origin matching the callback registration. Restart the web server after changing environment variables or regenerating Prisma.
 2. Sign in at that origin. Open Settings → Integrations → Connect GitHub. Use your personal account, choose only a controlled test repository and review the requested permissions before installing.
-3. Authorize the GitHub App using the same account you signed in with. Return in the same browser within ten minutes. Verify the GitHub login and last verification time. Repository discovery and ingestion are separate milestones.
+3. Authorize the GitHub App using the same account you signed in with. Return in the same browser within ten minutes. Verify the GitHub login and last verification time.
 4. On failure start a fresh attempt. Check the registered URLs, client secret and account. Never share callback URLs, codes, cookies or tokens. Configure any proxy or production request logs to omit callback queries.
 
 The setup callback rotates the digest atomically and stores a candidate installation ID plus a temporary PKCE verifier. The second callback consumes this row before exchanging the code. The user access token is used in memory for GitHub identity and accessible installations. The search is limited to ten pages of 100 entries. The app, installation and personal owner IDs must match. Organization and suspended installations are rejected.
 
 Before binding, the transaction rechecks the session, membership, linked identity and workspace ownership. Active bindings may be verified again in place. A conflicting workspace cannot claim an existing installation. Settings shows the last locally verified binding. Revocation events and continuous status refresh are pending J8.
+
+## Connect repositories (J6)
+
+Open Repositories → Connect repository. Select repositories from the current page, then choose Connect selected. Reopen the picker to confirm the rows show Connected. Save each page separately. The picker uses a metadata-only installation token for [GitHub's installation repository list](https://docs.github.com/en/rest/apps/installations#list-repositories-accessible-to-the-app-installation).
+
+Each submission checks the current grant page again and writes up to 25 repositories in one transaction. If access or page ordering changed, refresh and reselect. Existing rows keep their local IDs and history. A repository linked to a different installation cannot be reassigned here. PR and workflow counts reflect only locally stored records until ingestion is implemented.
 
 ## GitHub references
 

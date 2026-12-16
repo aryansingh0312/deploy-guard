@@ -1,3 +1,11 @@
+export interface RepositoryOption {
+    githubId: string;
+    fullName: string;
+    defaultBranch: string;
+    isPrivate: boolean;
+    availability: "available" | "connected" | "other-installation";
+}
+
 export interface RepositorySummary {
     id: string;
     name: string;
