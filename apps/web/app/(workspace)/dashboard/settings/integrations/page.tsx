@@ -1,15 +1,22 @@
 import type { Metadata } from "next";
 import { siGithub } from "simple-icons";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { ConnectGitHubButton } from "@/components/settings/connect-github-button";
+import { startGitHubInstallation } from "@/actions/github";
+import { getGitHubIntegrationStatus } from "@/lib/dal/github-installations";
+import { formatDateTime } from "@/lib/formatters";
+import type { SearchParams } from "@/lib/search-params";
 import { getCurrentWorkspace } from "@/lib/dal/workspaces";
 import { hasPermission } from "@/lib/permissions";
 
 export const metadata: Metadata = { title: "Integrations" };
 
-export default async function IntegrationsPage() {
+export default async function IntegrationsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const workspace = await getCurrentWorkspace();
   const canConnect = hasPermission(workspace.role, "repository:connect");
+  const integration = await getGitHubIntegrationStatus(workspace.id);
+  const failed = (await searchParams).github === "failed";
+  const labels = { connected: "Connected", disconnected: "Not connected", unavailable: "Unavailable" };
 
   return (
     <section aria-labelledby="github-title" className="overflow-hidden rounded-xl border bg-card">
@@ -23,23 +30,32 @@ export default async function IntegrationsPage() {
               GitHub
             </h2>
           </div>
-          <Badge variant="outline">Not connected</Badge>
+          <Badge variant="outline">{labels[integration.status]}</Badge>
         </div>
         <p className="max-w-prose text-sm leading-relaxed text-muted-foreground">
-          Signing in with GitHub verifies your identity. This workspace needs a
-          separate GitHub App installation to sync repositories, pull requests
-          and GitHub Actions runs.
+          {integration.status === "connected"
+            ? <>GitHub App linked to <strong>@{integration.accountLogin}</strong>. Repository sync is not enabled yet.</>
+            : "Connect your personal GitHub account and select the repositories this app may access. Use the same account you signed in with."}
         </p>
+        {failed && (
+          <p role="alert" className="text-sm text-destructive">
+            GitHub verification did not finish. Start again with your personal account in this browser.
+          </p>
+        )}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t bg-muted/10 px-5 py-4 sm:px-6">
         <p id="github-availability" className="text-sm text-muted-foreground">
-          GitHub App installation is unavailable.
-          {!canConnect && " Only workspace owners and admins can connect repositories."}
+          {integration.status === "connected"
+            ? "Last verified " + formatDateTime(integration.lastVerifiedAt)
+            : integration.status === "unavailable"
+              ? "GitHub App installation is unavailable."
+              : "GitHub will ask you to install and authorize the app."}
+          {!canConnect && integration.status !== "connected" && " Only workspace owners and admins can connect repositories."}
         </p>
-        {canConnect && (
-          <Button type="button" disabled aria-describedby="github-availability">
-            Connect GitHub
-          </Button>
+        {canConnect && integration.status !== "connected" && (
+          <form action={startGitHubInstallation}>
+            <ConnectGitHubButton disabled={integration.status === "unavailable"} />
+          </form>
         )}
       </div>
     </section>

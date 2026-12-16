@@ -4,8 +4,10 @@ import { createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import { z } from "zod";
 import { requireWorkspacePermission } from "@/lib/dal/workspaces";
-import { UnauthorizedError, ValidationError } from "@/lib/errors";
-import { getGitHubAppConfig } from "@/lib/github/config";
+import { ConflictError, ForbiddenError, UnauthorizedError, ValidationError } from "@/lib/errors";
+import { getGitHubAppConfig, githubCallbackUri } from "@/lib/github/config";
+import { verifyPersonalInstallation } from "@/lib/github/client";
+import { hasPermission } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 
 const stateSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
@@ -43,6 +45,8 @@ export async function createInstallationUrl(workspaceId: string) {
   const url = new URL("https://github.com/apps/" + slug + "/installations/new");
   const state = randomBytes(32).toString("base64url");
   const data = {
+    pendingInstallationId: null,
+    codeVerifier: null,
     membershipId: membership.id,
     stateHash: hashState(state),
     expiresAt: new Date(Math.min(session.expires.getTime(), Date.now() + lifetimeMs)),
@@ -57,20 +61,92 @@ export async function createInstallationUrl(workspaceId: string) {
   return url.href;
 }
 
-// J5 must independently verify GitHub-side authority before binding an installation.
-export async function consumeInstallationState(workspaceId: string, input: unknown) {
+export async function beginGitHubAuthorization(workspaceId: string, input: unknown, id: unknown) {
   const parsed = stateSchema.safeParse(input);
-  if (!parsed.success) throw new ValidationError("Invalid or expired installation state.");
+  const candidate = z.string().regex(/^[1-9][0-9]{0,18}$/).safeParse(id);
+  if (!parsed.success || !candidate.success) throw new ValidationError("Invalid or expired installation state.");
 
   const { session, membership } = await installationContext(workspaceId);
-  // A separate read followed by a delete would let two requests pass the check.
-  const { count } = await prisma.gitHubInstallationState.deleteMany({
+  const state = randomBytes(32).toString("base64url");
+  const verifier = randomBytes(32).toString("base64url");
+  const authorize = new URL("https://github.com/login/oauth/authorize");
+  authorize.search = new URLSearchParams({
+    client_id: getGitHubAppConfig().clientId,
+    redirect_uri: githubCallbackUri(),
+    state,
+    code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+    code_challenge_method: "S256",
+  }).toString();
+
+  // Rotate in place so a replay cannot replace a newer attempt or extend the deadline.
+  const { count } = await prisma.gitHubInstallationState.updateMany({
     where: {
       sessionId: session.id,
       membershipId: membership.id,
       stateHash: hashState(parsed.data),
+      pendingInstallationId: null,
       expiresAt: { gt: new Date() },
     },
+    data: { stateHash: hashState(state), pendingInstallationId: candidate.data, codeVerifier: verifier },
   });
   if (count !== 1) throw new ValidationError("Invalid or expired installation state.");
+  return authorize.href;
+}
+
+export async function finishGitHubAuthorization(workspaceId: string, input: unknown, code: unknown) {
+  const state = stateSchema.safeParse(input);
+  const grant = z.string().min(1).max(512).regex(/^[A-Za-z0-9_-]+$/).safeParse(code);
+  if (!state.success || !grant.success) throw new ValidationError("Invalid authorization request.");
+  const { session, membership } = await installationContext(workspaceId);
+  const where = {
+    sessionId: session.id, membershipId: membership.id,
+    stateHash: hashState(state.data), expiresAt: { gt: new Date() },
+    pendingInstallationId: { not: null },
+  };
+  const pending = await prisma.gitHubInstallationState.findUnique({ where });
+  if (!pending?.pendingInstallationId || !pending.codeVerifier) {
+    throw new ValidationError("Invalid or expired authorization state.");
+  }
+  // Only the winner may exchange the code. Never hold a DB transaction across HTTP.
+  const consumed = await prisma.gitHubInstallationState.deleteMany({ where });
+  if (consumed.count !== 1) throw new ValidationError("Invalid or expired authorization state.");
+  const installationId = pending.pendingInstallationId;
+  const userId = membership.userId;
+  const account = await prisma.account.findFirst({
+    where: { userId, provider: "github" },
+    select: { id: true, providerAccountId: true },
+  });
+  if (!account) throw new ForbiddenError();
+  const verified = await verifyPersonalInstallation({
+    code: grant.data, verifier: pending.codeVerifier, redirectUri: githubCallbackUri(),
+    installationId, providerAccountId: account.providerAccountId,
+  });
+
+  await prisma.$transaction(async (tx) => {
+    const now = new Date();
+    const current = await tx.membership.findFirst({
+      where: {
+        id: membership.id, userId, workspaceId,
+        workspace: { personalOwnerId: userId },
+        user: {
+          sessions: { some: { id: session.id, expires: { gt: now } } },
+          accounts: { some: { id: account.id, provider: "github", providerAccountId: verified.accountId } },
+        },
+      },
+      select: { role: true },
+    });
+    if (!current || !hasPermission(current.role, "repository:connect") || pending.expiresAt <= now) {
+      throw new ForbiddenError();
+    }
+    // A concurrent claim can win the unique index. Never move or reactivate its row.
+    await tx.gitHubInstallation.createMany({
+      data: { workspaceId, installationId, ...verified, accountType: "USER", status: "ACTIVE", lastVerifiedAt: now },
+      skipDuplicates: true,
+    });
+    const updated = await tx.gitHubInstallation.updateMany({
+      where: { workspaceId, installationId, accountId: verified.accountId, accountType: "USER", status: "ACTIVE" },
+      data: { accountLogin: verified.accountLogin, lastVerifiedAt: now },
+    });
+    if (updated.count !== 1) throw new ConflictError("Installation unavailable.");
+  });
 }

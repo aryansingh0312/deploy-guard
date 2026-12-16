@@ -3,6 +3,15 @@ import "server-only";
 import { createPrivateKey } from "node:crypto";
 import { z } from "zod";
 
+export function githubCallbackUri() {
+  const url = new URL(process.env.AUTH_URL ?? "");
+  const local = url.hostname === "localhost" || url.hostname === "127.0.0.1";
+  if (url.protocol !== "https:" && !(local && url.protocol === "http:")) {
+    throw new Error("Invalid AUTH_URL origin.");
+  }
+  return url.origin + "/api/github/authorize/callback";
+}
+
 const appSchema = z.object({
   GITHUB_APP_ID: z.string().regex(/^[1-9]\d*$/),
   GITHUB_APP_SLUG: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),

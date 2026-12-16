@@ -1,6 +1,6 @@
 # Register a development GitHub App
 
-The existing Auth.js OAuth app signs people in. Create a separate private GitHub App for repository access. J1 validates local configuration only. The setup and authorization endpoints below are reserved for J5. Wait for those endpoints before installing the app.
+The existing Auth.js OAuth app signs people in. Create a separate private GitHub App for repository access. Start installation from DeployGuard's Integrations page so the server can verify the returning browser.
 
 ## Registration
 
@@ -50,17 +50,20 @@ The server-only token helper takes a workspace ID and a local binding ID. It req
 
 ## Installation initiation (J4)
 
-The Connect button stays disabled until the callback is implemented. The Server Action derives the current workspace and checks `repository:connect`. It looks up the Auth.js database session using the standard HTTP or HTTPS session cookie and the authenticated membership's user ID. Revisit this lookup if the cookie names or session strategy change.
+The Server Action derives the current workspace and checks `repository:connect`. It looks up the Auth.js database session using the standard HTTP or HTTPS session cookie and the authenticated membership's user ID. Revisit this lookup if the cookie names or session strategy change.
 
 The [GitHub installation URL](https://docs.github.com/en/apps/sharing-github-apps/sharing-your-github-app) carries a random 32-byte state value. Avoid logging redirect URLs and callback query parameters. PostgreSQL stores the SHA-256 digest, session ID, membership ID and expiration. Starting again in the same session replaces the previous state. It expires at the earlier of ten minutes or session expiry. Expired rows are rejected and remain until replacement or session or membership deletion.
 
-On return, use the authenticated workspace and pass the state to `consumeInstallationState`. This rechecks permission and consumes the matching unexpired row in one conditional delete. Only one request can succeed. A failed verification after consumption requires a fresh start.
+## Verify a personal installation (J5)
 
-## Planned verification flow
+1. Set `AUTH_URL` to the application origin matching the callback registration. Restart the web server after changing environment variables or regenerating Prisma.
+2. Sign in at that origin. Open Settings → Integrations → Connect GitHub. Use your personal account, choose only a controlled test repository and review the requested permissions before installing.
+3. Authorize the GitHub App using the same account you signed in with. Return in the same browser within ten minutes. Verify the GitHub login and last verification time. Repository discovery and ingestion are separate milestones.
+4. On failure start a fresh attempt. Check the registered URLs, client secret and account. Never share callback URLs, codes, cookies or tokens. Configure any proxy or production request logs to omit callback queries.
 
-The installation setup redirect supplies an untrusted installation ID. Require a single-use expiring state tied to the initiating session and workspace, then start a separate user authorization flow with fresh state. Match the authorized GitHub user ID to the signed-in account, check installation access and repository grants, and recheck workspace permission before binding. For the personal MVP restrict binding to the user's own GitHub account. Reject conflicting bindings. Use short-lived installation tokens for later sync.
+The setup callback rotates the digest atomically and stores a candidate installation ID plus a temporary PKCE verifier. The second callback consumes this row before exchanging the code. The user access token is used in memory for GitHub identity and accessible installations. The search is limited to ten pages of 100 entries. The app, installation and personal owner IDs must match. Organization and suspended installations are rejected.
 
-The UI can describe unavailable configuration, a disconnected workspace or a verified connection. Credentials alone cannot establish a workspace connection. Keep Connect disabled until the verification flow exists.
+Before binding, the transaction rechecks the session, membership, linked identity and workspace ownership. Active bindings may be verified again in place. A conflicting workspace cannot claim an existing installation. Settings shows the last locally verified binding. Revocation events and continuous status refresh are pending J8.
 
 ## GitHub references
 

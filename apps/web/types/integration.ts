@@ -2,4 +2,4 @@
 export type GitHubIntegrationStatus =
   | { status: "unavailable" }
   | { status: "disconnected" }
-  | { status: "connected"; accountLogin: string };
+  | { status: "connected"; accountLogin: string; lastVerifiedAt: Date };

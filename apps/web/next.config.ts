@@ -6,6 +6,9 @@ const nextConfig: NextConfig = {
     agentFeedback: true,
   },
   cacheComponents: true,
+  logging: {
+    incomingRequests: { ignore: [/\/api\/github\/(install|authorize)\/callback/] },
+  },
   partialPrefetching: true,
   turbopack: {
     rules: {

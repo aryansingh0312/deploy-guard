@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { startGitHubInstallation } from "@/actions/github";
 import { prisma } from "@/lib/prisma";
 import {
-  consumeInstallationState,
+  beginGitHubAuthorization,
   createInstallationUrl,
 } from "@/lib/services/github-installation.service";
 import { authenticateAs, createWorkspaceFixture } from "../helpers/fixtures";
@@ -13,8 +13,13 @@ const { getAll } = vi.hoisted(() => ({ getAll: vi.fn() }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ getAll }) }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 vi.mock("@/lib/github/config", () => ({
-  getGitHubAppConfig: () => ({ slug: "fixture-app" }),
+  getGitHubAppConfig: () => ({ slug: "fixture-app", clientId: "fixture" }),
+  githubCallbackUri: () => "http://localhost:3000/api/github/authorize/callback",
 }));
+
+function consumeInstallationState(workspaceId: string, state: unknown) {
+  return beginGitHubAuthorization(workspaceId, state, "101");
+}
 
 const states = prisma.gitHubInstallationState;
 const cookie = (value: string) => ({ name: "authjs.session-token", value });
@@ -56,7 +61,7 @@ describe("GitHub installation initiation", () => {
     const results = await Promise.allSettled([consume(), consume()]);
     expect(results.filter((item) => item.status === "fulfilled")).toHaveLength(1);
     await expect(consume()).rejects.toThrow("Invalid or expired");
-    expect(await states.count()).toBe(0);
+    expect(await states.count({ where: { pendingInstallationId: "101" } })).toBe(1);
   });
 
   it("invalidates earlier starts and rejects tampering without burning valid state", async () => {

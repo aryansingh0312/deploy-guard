@@ -154,10 +154,12 @@ model Membership {
 
 // One pending redirect per login. Deleting a session or membership invalidates it.
 model GitHubInstallationState {
-  sessionId    String   @id
-  membershipId String
-  stateHash    String   @unique @db.VarChar(64)
-  expiresAt    DateTime
+  sessionId             String   @id
+  membershipId          String
+  stateHash             String   @unique @db.VarChar(64)
+  expiresAt             DateTime
+  pendingInstallationId String?
+  codeVerifier          String?  @db.VarChar(43)
 
   session    Session    @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   membership Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)

@@ -50,23 +50,26 @@ async function request(config: Config, installationId?: string): Promise<unknown
   const url = tokenRequest
     ? "https://api.github.com/app/installations/" + installationId + "/access_tokens"
     : "https://api.github.com/app";
+  return fetchJson(url, {
+    method: tokenRequest ? "POST" : "GET",
+    headers: {
+      Accept: "application/vnd.github+json",
+      Authorization: "Bearer " + appJwt(config),
+      "User-Agent": "DeployGuard",
+      "X-GitHub-Api-Version": "2026-03-10",
+      ...(tokenRequest && { "Content-Type": "application/json" }),
+    },
+    body: tokenRequest ? JSON.stringify({
+      permissions: { metadata: "read", actions: "read", pull_requests: "read" },
+    }) : undefined,
+  });
+}
+
+async function fetchJson(url: string, init: RequestInit): Promise<unknown> {
   const signal = AbortSignal.timeout(10_000);
   try {
     const response = await fetch(url, {
-      method: tokenRequest ? "POST" : "GET",
-      cache: "no-store",
-      redirect: "error",
-      signal,
-      headers: {
-        Accept: "application/vnd.github+json",
-        Authorization: "Bearer " + appJwt(config),
-        "User-Agent": "DeployGuard",
-        "X-GitHub-Api-Version": "2026-03-10",
-        ...(tokenRequest && { "Content-Type": "application/json" }),
-      },
-      body: tokenRequest ? JSON.stringify({
-        permissions: { metadata: "read", actions: "read", pull_requests: "read" },
-      }) : undefined,
+      ...init, cache: "no-store", redirect: "error", signal,
     });
     if (!response.ok) throw responseError(response);
     return await response.json();
@@ -76,6 +79,68 @@ async function request(config: Config, installationId?: string): Promise<unknown
     if (error instanceof SyntaxError) throw new GitHubApiError("Invalid JSON from GitHub.");
     throw new GitHubApiError("Unable to complete GitHub request.");
   }
+}
+
+const gitHubId = z.int().positive().transform(String);
+const installationSchema = z.object({
+  id: gitHubId,
+  app_id: gitHubId,
+  account: z.object({ id: gitHubId, login: z.string().min(1), type: z.literal("User") }),
+  target_type: z.literal("User"),
+  suspended_at: z.null(),
+});
+
+export async function verifyPersonalInstallation(input: {
+  code: string;
+  verifier: string;
+  redirectUri: string;
+  installationId: string;
+  providerAccountId: string;
+}) {
+  const config = getGitHubAppConfig();
+  const exchange = await fetchJson("https://github.com/login/oauth/access_token", {
+    method: "POST",
+    headers: { Accept: "application/json" },
+    body: new URLSearchParams({
+      client_id: config.clientId, client_secret: config.clientSecret,
+      code: input.code, code_verifier: input.verifier, redirect_uri: input.redirectUri,
+    }),
+  });
+  const token = z.object({ access_token: z.string().regex(/^\S+$/) }).safeParse(exchange);
+  if (!token.success) throw new GitHubApiError("GitHub authorization failed.");
+
+  const headers = {
+    Accept: "application/vnd.github+json",
+    Authorization: "Bearer " + token.data.access_token,
+    "User-Agent": "DeployGuard",
+    "X-GitHub-Api-Version": "2026-03-10",
+  };
+  const user = z.object({ id: gitHubId }).safeParse(
+    await fetchJson("https://api.github.com/user", { headers }),
+  );
+  if (!user.success || user.data.id !== input.providerAccountId) {
+    throw new GitHubApiError("GitHub identity mismatch.");
+  }
+
+  // Only inspect this app's installations accessible to the authorizing user.
+  const pageSchema = z.object({ installations: z.array(z.unknown()) });
+  for (let page = 1; page <= 10; page++) {
+    const result = pageSchema.safeParse(await fetchJson(
+      "https://api.github.com/user/installations?per_page=100&page=" + page, { headers },
+    ));
+    if (!result.success) break;
+    for (const entry of result.data.installations) {
+      const parsed = installationSchema.safeParse(entry);
+      if (!parsed.success) continue;
+      const item = parsed.data;
+      if (item.id === input.installationId && item.app_id === config.appId &&
+          item.account.id === user.data.id) {
+        return { accountId: item.account.id, accountLogin: item.account.login };
+      }
+    }
+    if (result.data.installations.length < 100) break;
+  }
+  throw new GitHubApiError("Personal GitHub installation unavailable.");
 }
 
 export async function verifyGitHubApp() {
