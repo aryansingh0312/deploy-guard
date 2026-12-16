@@ -1,0 +1,53 @@
+# Register a development GitHub App
+
+The existing Auth.js OAuth app signs people in. Create a separate private GitHub App for repository access. J1 validates local configuration only. The setup and authorization endpoints below are reserved for J5. Wait for those endpoints before installing the app.
+
+## Registration
+
+1. Open [New GitHub App](https://github.com/settings/apps/new) under your personal account. Use a unique name such as `deployguard-<your-handle>-dev`. Use your GitHub profile URL as the homepage during development.
+2. Enter the development URLs below. Leave **Request user authorization (OAuth) during installation** unchecked so that GitHub shows the setup URL field. Keep user token expiration enabled. Leave device flow and redirect on update off.
+3. Clear **Active** under Webhook. Subscribe to no events yet. When the signed webhook handler exists in K, configure a public HTTPS endpoint and a dedicated random webhook secret. Plan for pull requests, workflow runs, installations and installation repository changes.
+4. Under repository permissions choose **Read-only** for Actions and Pull requests. Keep the required Metadata read permission. Leave Contents, organization and account permissions unset. Revisit Contents only if a later endpoint requires it.
+5. Select **Only on this account** and create the app. Use a separate registration for production.
+
+| Field | Development | Production example |
+| --- | --- | --- |
+| Setup URL | `http://localhost:3000/api/github/install/callback` | `https://app.example.com/api/github/install/callback` |
+| Callback URL | `http://localhost:3000/api/github/authorize/callback` | `https://app.example.com/api/github/authorize/callback` |
+| Webhook URL (K) | Leave blank | `https://app.example.com/api/webhooks/github` |
+
+Keep the existing login callback at `/api/auth/callback/github`. Replace the example production origin with your actual HTTPS site.
+
+## Configure the server
+
+Copy only the five GitHub App entries from [the template](../apps/web/.env.example) into your existing ignored `apps/web/.env`. Preserve the existing database and Auth.js settings.
+
+| Variable | Source |
+| --- | --- |
+| `GITHUB_APP_ID` | Numeric App ID on the app settings page |
+| `GITHUB_APP_SLUG` | Final segment of the public app link at github.com/apps/… |
+| `GITHUB_APP_CLIENT_ID` | Client ID from this GitHub App |
+| `GITHUB_APP_CLIENT_SECRET` | Generate a new client secret on the app settings page |
+| `GITHUB_APP_PRIVATE_KEY` | Generate a private key and put the complete PEM text inside double quotes, preserving line breaks or using literal `\n` separators |
+
+Store the downloaded PEM outside the repository. Keep secret values out of screenshots, commits, chat and browser code. Use managed secrets in production. Generate keys separately for each environment.
+
+From the repository root run
+
+```powershell
+pnpm --filter web github:check
+```
+
+The checker reads the web package's .env and inherited environment. It checks field formats and parses the RSA private key locally. Success cannot establish that GitHub accepts the credentials or that the key belongs to this app. Restart the dev server after editing the environment.
+
+## Planned verification flow
+
+The installation setup redirect supplies an untrusted installation ID. Require a single-use expiring state tied to the initiating session and workspace, then start a separate user authorization flow with fresh state. Match the authorized GitHub user ID to the signed-in account, check installation access and repository grants, and recheck workspace permission before binding. For the personal MVP restrict binding to the user's own GitHub account. Reject conflicting bindings. Use short-lived installation tokens for later sync.
+
+The UI can describe unavailable configuration, a disconnected workspace or a verified connection. Credentials alone cannot establish a workspace connection. Keep Connect disabled until the verification flow exists.
+
+## GitHub references
+
+- [Registration options](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app)
+- [Setup URL and installation ID verification](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/about-the-setup-url)
+- [Managing private keys](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps)
