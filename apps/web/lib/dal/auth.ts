@@ -2,11 +2,14 @@
 import "server-only";
 
 import { cache } from "react";
+import { io } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { auth } from "@/auth";
 
 export const getSession = cache(async () => {
+  // Defer Auth.js randomness until a request is available.
+  await io();
   return await auth();
 });
 
