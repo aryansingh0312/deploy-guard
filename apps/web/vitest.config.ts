@@ -34,6 +34,8 @@ export default defineConfig({
                 "lib/permissions.ts",
                 "lib/search-params.ts",
                 "lib/errors.ts",
+                "lib/validations/workspace.ts",
+                "lib/validations/account.ts",
             ],
 
             reportsDirectory: "./coverage",
