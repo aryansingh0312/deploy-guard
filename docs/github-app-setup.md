@@ -48,6 +48,14 @@ If GitHub returns 401, check the system clock and that the client ID and signing
 
 The server-only token helper takes a workspace ID and a local binding ID. It requires repository connection permission and an active binding. It requests read-only access across repositories granted to that installation. Future repository selection must still enforce workspace ownership. No token is stored in the database. Rate-limited calls expose a retry delay to the server caller without automatically repeating requests.
 
+## Installation initiation (J4)
+
+The Connect button stays disabled until the callback is implemented. The Server Action derives the current workspace and checks `repository:connect`. It looks up the Auth.js database session using the standard HTTP or HTTPS session cookie and the authenticated membership's user ID. Revisit this lookup if the cookie names or session strategy change.
+
+The [GitHub installation URL](https://docs.github.com/en/apps/sharing-github-apps/sharing-your-github-app) carries a random 32-byte state value. Avoid logging redirect URLs and callback query parameters. PostgreSQL stores the SHA-256 digest, session ID, membership ID and expiration. Starting again in the same session replaces the previous state. It expires at the earlier of ten minutes or session expiry. Expired rows are rejected and remain until replacement or session or membership deletion.
+
+On return, use the authenticated workspace and pass the state to `consumeInstallationState`. This rechecks permission and consumes the matching unexpired row in one conditional delete. Only one request can succeed. A failed verification after consumption requires a fresh start.
+
 ## Planned verification flow
 
 The installation setup redirect supplies an untrusted installation ID. Require a single-use expiring state tied to the initiating session and workspace, then start a separate user authorization flow with fresh state. Match the authorized GitHub user ID to the signed-in account, check installation access and repository grants, and recheck workspace permission before binding. For the personal MVP restrict binding to the user's own GitHub account. Reject conflicting bindings. Use short-lived installation tokens for later sync.

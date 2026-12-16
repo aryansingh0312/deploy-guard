@@ -98,7 +98,8 @@ model Session {
   userId       String
   expires      DateTime
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user              User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  installationState GitHubInstallationState?
 
   @@index([userId])
 }
@@ -139,8 +140,9 @@ model Membership {
   role        WorkspaceRole @default(MEMBER)
   createdAt   DateTime      @default(now())
 
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user               User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace          Workspace                 @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  installationStates GitHubInstallationState[]
 
   @@unique([userId, workspaceId])
   @@index([workspaceId])
@@ -149,6 +151,19 @@ model Membership {
 // ==========================================
 // GITHUB REPOSITORIES
 // ==========================================
+
+// One pending redirect per login. Deleting a session or membership invalidates it.
+model GitHubInstallationState {
+  sessionId    String   @id
+  membershipId String
+  stateHash    String   @unique @db.VarChar(64)
+  expiresAt    DateTime
+
+  session    Session    @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@index([membershipId])
+}
 
 // Create only after verifying the installation with GitHub.
 model GitHubInstallation {
