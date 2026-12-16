@@ -57,6 +57,8 @@ model User {
   accounts    Account[]
   sessions    Session[]
   memberships Membership[]
+
+  personalWorkspace Workspace? @relation("PersonalWorkspaceOwner")
 }
 
 model Account {
@@ -103,9 +105,14 @@ model VerificationToken {
 // ==========================================
 
 model Workspace {
-  id        String   @id @default(cuid())
-  name      String
-  slug      String   @unique
+  id   String @id @default(cuid())
+  name String
+  slug String @unique
+
+  personalOwnerId String? @unique
+
+  personalOwner User? @relation("PersonalWorkspaceOwner", fields: [personalOwnerId], references: [id], onDelete: Restrict)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

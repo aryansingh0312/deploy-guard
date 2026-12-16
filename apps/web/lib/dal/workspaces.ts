@@ -4,38 +4,41 @@ import "server-only";
 import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/dal/auth";
-import { ensurePersonalWorkspace } from "@/lib/services/workspace.service";
+import {
+    findPersonalWorkspace,
+} from "@/lib/services/workspace.service";
 import {
     hasPermission,
     type Permission,
 } from "@/lib/permissions";
+import { ForbiddenError } from "@/lib/errors";
+import { redirect } from "next/navigation";
 
-export const getCurrentWorkspace = cache(async () => {
-    const user = await requireUser();
 
-    const membership = await prisma.membership.findFirst({
-        where: {
-            userId: user.id,
-            workspace: {
-                slug: `personal-${user.id}`,
-            },
-        },
-        include: {
-            workspace: true,
-        },
-    });
+export const getCurrentWorkspace = cache(
+    async () => {
+        const user = await requireUser();
 
-    if (membership) {
-        return {
-            id: membership.workspace.id,
-            name: membership.workspace.name,
-            slug: membership.workspace.slug,
-            role: membership.role,
-        };
+        const workspace =
+            await findPersonalWorkspace(user.id);
+
+        if (!workspace) {
+            redirect("/onboarding");
+        }
+
+        return workspace;
     }
+);
 
-    return ensurePersonalWorkspace(user);
-});
+
+export const getPersonalWorkspace = cache(
+    async () => {
+        const user = await requireUser();
+
+        return findPersonalWorkspace(user.id);
+    }
+);
+
 
 export const getUserWorkspaces = cache(async () => {
     const user = await requireUser();
@@ -60,38 +63,53 @@ export const getUserWorkspaces = cache(async () => {
     }));
 });
 
+
 export const requireWorkspaceAccess = cache(
     async (workspaceId: string) => {
         const user = await requireUser();
 
-        const membership = await prisma.membership.findUnique({
-            where: {
-                userId_workspaceId: {
-                    userId: user.id,
-                    workspaceId,
+        const membership =
+            await prisma.membership.findUnique({
+                where: {
+                    userId_workspaceId: {
+                        userId: user.id,
+                        workspaceId,
+                    },
                 },
-            },
-            include: {
-                workspace: true,
-            },
-        });
+
+                include: {
+                    workspace: true,
+                },
+            });
 
         if (!membership) {
-            throw new Error("Forbidden: workspace access denied");
+            throw new ForbiddenError(
+                "Forbidden: workspace access denied"
+            );
         }
 
         return membership;
     }
 );
 
+
+
 export async function requireWorkspacePermission(
     workspaceId: string,
     permission: Permission
 ) {
-    const membership = await requireWorkspaceAccess(workspaceId);
+    const membership =
+        await requireWorkspaceAccess(workspaceId);
 
-    if (!hasPermission(membership.role, permission)) {
-        throw new Error("Forbidden: insufficient permissions");
+    if (
+        !hasPermission(
+            membership.role,
+            permission
+        )
+    ) {
+        throw new ForbiddenError(
+            "Forbidden: insufficient permissions"
+        );
     }
 
     return membership;

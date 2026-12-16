@@ -6,6 +6,13 @@
   "scripts": {
     "dev": "pnpm --filter web dev",
     "build": "pnpm --filter web build",
-    "lint": "pnpm --filter web lint"
+    "lint": "pnpm --filter web lint",
+    "db:test:up": "docker compose -f compose.test.yaml up -d --wait",
+    "db:test:down": "docker compose -f compose.test.yaml down",
+    "test": "pnpm --filter web test",
+    "test:integration": "pnpm --filter web test:integration",
+    "test:all": "pnpm --filter web test:all",
+    "db:test:migrate": "pnpm --filter web db:test:migrate",
+    "test:ci": "pnpm db:test:up && pnpm db:test:migrate && pnpm test:all"
   }
 }
