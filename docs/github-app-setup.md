@@ -95,6 +95,14 @@ Check both sync dates. A successful empty import displays zero when there are no
 
 The run list supplies creation and update times. An update can occur after completion, so imported runs without a known completion time stay out of duration and completion-based activity calculations.
 
+## History ordering (K2)
+
+Apply the history migration and regenerate Prisma Client before restarting the dev server. Existing records have a null `githubUpdatedAt` until a dated snapshot reaches them. Syncing only refreshes the recent window.
+
+GitHub's `updated_at` orders snapshots within one PR or one workflow attempt. The importer can create a record without a version. An undated snapshot cannot overwrite an existing record. Older updates are ignored. At equal times the importer allows a merge, forward workflow progress or a missing completion result to be filled. Conflicting outcomes at the same time keep the stored value.
+
+A merged PR stays merged and a completed attempt stays completed. A rerun has a separate attempt number. The local Prisma `updatedAt` tracks database writes and never substitutes for the provider version or completion time.
+
 ## GitHub references
 
 - [Registration options](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app)

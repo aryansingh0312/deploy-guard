@@ -8,12 +8,24 @@ import { GitHubApiError } from "./client";
 type Read = (path: string) => Promise<unknown>;
 const id = z.int().positive();
 const timestamp = z.iso.datetime({ offset: true }).transform(value => new Date(value));
+const providerVersion = timestamp.nullish().transform(value => value ?? null);
+const workflowStatus = z.enum(WorkflowStatus).catch("UNKNOWN");
+const workflowConclusion = z.enum(WorkflowConclusion).catch("OTHER");
+
+function normalizeWorkflow(status: string, conclusion: string | null) {
+  return {
+    status: workflowStatus.parse(status.toUpperCase()),
+    conclusion: conclusion === null ? null : workflowConclusion.parse(conclusion.toUpperCase()),
+    rawStatus: status,
+    rawConclusion: conclusion,
+  };
+}
 const branch = z.object({ ref: z.string(), sha: z.string().min(1) });
 const summary = z.object({ id, number: id });
 const detail = summary.extend({
   title: z.string(), state: z.enum(["open", "closed"]), merged: z.boolean(),
   user: z.object({ login: z.string() }).nullable(),
-  head: branch, base: branch, created_at: timestamp,
+  head: branch, base: branch, created_at: timestamp, updated_at: providerVersion,
   additions: z.int().nonnegative(), deletions: z.int().nonnegative(), changed_files: z.int().nonnegative(),
 });
 
@@ -31,7 +43,7 @@ export async function readPullRequests(read: Read) {
         githubId: String(pr.id), number: pr.number, title: pr.title, state,
         authorLogin: pr.user?.login ?? null, headBranch: pr.head.ref, baseBranch: pr.base.ref,
         headSha: pr.head.sha, additions: pr.additions, deletions: pr.deletions,
-        changedFiles: pr.changed_files, openedAt: pr.created_at,
+        changedFiles: pr.changed_files, openedAt: pr.created_at, githubUpdatedAt: pr.updated_at,
       });
     }
     if (items.length < 10) break;
@@ -43,7 +55,7 @@ const runs = z.object({
   workflow_runs: z.array(z.object({
     id, run_attempt: id, name: z.string().nullable(), status: z.string(),
     conclusion: z.string().nullable(), head_sha: z.string().min(1), head_branch: z.string().nullable(),
-    created_at: timestamp, run_started_at: timestamp.nullable().optional(),
+    created_at: timestamp, updated_at: providerVersion, run_started_at: timestamp.nullable().optional(),
   })).max(50),
 });
 
@@ -52,12 +64,9 @@ export async function readWorkflowRuns(read: Read) {
   for (let page = 1; page <= 2; page++) {
     const { workflow_runs } = runs.parse(await read("/actions/runs?per_page=50&page=" + page));
     for (const run of workflow_runs) {
-      const status = z.enum(WorkflowStatus).catch("UNKNOWN").parse(run.status.toUpperCase());
-      const conclusion = run.conclusion === null ? null :
-        z.enum(WorkflowConclusion).catch("OTHER").parse(run.conclusion.toUpperCase());
       rows.push({
         githubRunId: String(run.id), attempt: run.run_attempt, workflowName: run.name ?? "Unnamed workflow",
-        status, conclusion, rawStatus: run.status, rawConclusion: run.conclusion,
+        ...normalizeWorkflow(run.status, run.conclusion), githubUpdatedAt: run.updated_at,
         headSha: run.head_sha, branch: run.head_branch, createdAt: run.created_at,
         // GitHub's updated_at can change after completion. Leave completion unknown.
         startedAt: run.run_started_at ?? null,

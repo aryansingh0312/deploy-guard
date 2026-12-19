@@ -235,6 +235,7 @@ model PullRequest {
   deletions    Int              @default(0)
   changedFiles Int              @default(0)
   openedAt     DateTime
+  githubUpdatedAt DateTime?
   createdAt    DateTime         @default(now())
   updatedAt    DateTime         @updatedAt
 
@@ -262,6 +263,7 @@ model WorkflowRun {
   headSha       String
   branch        String?
   startedAt     DateTime?
+  githubUpdatedAt DateTime?
   completedAt   DateTime?
   createdAt     DateTime            @default(now())
   updatedAt     DateTime            @updatedAt

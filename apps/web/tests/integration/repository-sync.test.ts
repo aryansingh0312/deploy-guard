@@ -15,9 +15,10 @@ const http = vi.fn<typeof fetch>();
 const repo = { id: 501, owner: { id: 42 }, name: "demo", full_name: "dev/demo",
   private: true, default_branch: "trunk", description: null };
 const created_at = "2025-01-01T00:00:00Z";
+const later = "2025-01-01T00:05:00Z";
 const pr = { id: 10, number: 1, title: "Example", state: "closed", merged: true, user: null,
   head: { ref: "feature", sha: "123" }, base: { ref: "trunk", sha: "456" },
-  created_at, additions: 2, deletions: 1, changed_files: 1 };
+  created_at, updated_at: created_at, additions: 2, deletions: 1, changed_files: 1 };
 const run = { id: 11, run_attempt: 2, status: "completed", conclusion: "failure",
   name: "CI", head_sha: "123", head_branch: null, created_at, updated_at: created_at };
 
@@ -63,7 +64,8 @@ it("syncs scoped history through the action and updates existing rows on replay"
   expect(JSON.parse(String(http.mock.calls[1][1]?.body))).toMatchObject({ repository_ids: [501] });
   expect(http.mock.calls[3][0]).toContain("/repos/dev/demo/pulls?state=all");
   grant();
-  respond([pr], { ...pr, title: "Changed" }, { workflow_runs: [{ ...run, conclusion: "success" }] });
+  respond([pr], { ...pr, title: "Changed", updated_at: later },
+    { workflow_runs: [{ ...run, conclusion: "success", updated_at: later }] });
   expect(await sync()).toMatchObject({ status: "success" });
   expect(await stored()).toMatchObject({
     fullName: "dev/demo", pullRequestsSyncedAt: expect.any(Date), workflowRunsSyncedAt: expect.any(Date),
@@ -71,6 +73,98 @@ it("syncs scoped history through the action and updates existing rows on replay"
     pullRequests: [{ title: "Changed", state: "MERGED", additions: 2, openedAt: new Date(created_at) }],
     workflowRuns: [{ attempt: 2, conclusion: "SUCCESS", createdAt: new Date(created_at), completedAt: null }],
   });
+});
+
+it.each([created_at, later, null, undefined])("ignores conflicting stale, tied or undated data (%s)", async updated_at => {
+  const { sync, stored } = await setup();
+  grant();
+  respond([pr], { ...pr, updated_at: later }, { workflow_runs: [{ ...run, updated_at: later }] });
+  await sync();
+  const before = await stored();
+  expect(before.pullRequests[0].githubUpdatedAt).toEqual(new Date(later));
+  expect(before.workflowRuns[0].githubUpdatedAt).toEqual(new Date(later));
+  grant();
+  respond([pr], { ...pr, title: "Stale", updated_at }, { workflow_runs: [{ ...run, conclusion: "success", updated_at }] });
+  expect(await sync()).toMatchObject({ status: "success" });
+  const after = await stored();
+  expect(after.pullRequests).toEqual(before.pullRequests);
+  expect(after.workflowRuns).toEqual(before.workflowRuns);
+});
+
+it("accepts same-second progress but protects completed attempts and merged PRs", async () => {
+  const { sync, stored } = await setup();
+  const open = { ...pr, merged: false, state: "open" };
+  const queued = { ...run, status: "queued", conclusion: null };
+  grant();
+  respond([open], open, { workflow_runs: [queued] });
+  await sync();
+  grant();
+  respond([open], open, { workflow_runs: [{ ...queued, status: "in_progress", run_started_at: created_at }] });
+  await sync();
+  expect((await stored()).workflowRuns[0].status).toBe("IN_PROGRESS");
+  grant();
+  respond([pr], pr, { workflow_runs: [run] });
+  await sync();
+  grant();
+  respond([open], { ...open, updated_at: later }, { workflow_runs: [{ ...queued, updated_at: later }] });
+  await sync();
+  expect(await stored()).toMatchObject({ pullRequests: [{ state: "MERGED" }],
+    workflowRuns: [{ status: "COMPLETED", conclusion: "FAILURE", startedAt: new Date(created_at), completedAt: null }] });
+});
+
+it("keeps unknown values and upgrades undated rows when a dated snapshot arrives", async () => {
+  const { sync, stored } = await setup();
+  grant();
+  respond([pr], { ...pr, updated_at: null }, { workflow_runs: [
+    { ...run, status: "future_state", conclusion: "future_result", updated_at: undefined },
+  ] });
+  await sync();
+  expect(await stored()).toMatchObject({ pullRequests: [{ githubUpdatedAt: null }],
+    workflowRuns: [{ status: "UNKNOWN", rawStatus: "future_state", conclusion: "OTHER",
+      rawConclusion: "future_result", githubUpdatedAt: null }] });
+  grant();
+  respond([pr], pr, { workflow_runs: [run] });
+  await sync();
+  expect(await stored()).toMatchObject({ pullRequests: [{ githubUpdatedAt: new Date(created_at) }],
+    workflowRuns: [{ status: "COMPLETED", githubUpdatedAt: new Date(created_at) }] });
+});
+
+it("rolls back when a PR number points to a different external identity", async () => {
+  const { sync, stored } = await setup();
+  grant();
+  respond([pr], pr, { workflow_runs: [] });
+  await sync();
+  const before = await stored();
+  grant();
+  const replacement = { ...pr, id: 999, updated_at: later };
+  respond([replacement], replacement, { workflow_runs: [run] });
+  await expect(sync()).rejects.toMatchObject({ code: "CONFLICT" });
+  expect(await stored()).toEqual(before);
+});
+
+it("keeps attempt versions independent when a delayed completion arrives", async () => {
+  const { sync, stored } = await setup();
+  const first = { ...run, run_attempt: 1, status: "in_progress", conclusion: null };
+  grant();
+  respond([], { workflow_runs: [first, { ...run, updated_at: later }] });
+  await sync();
+  grant();
+  respond([], { workflow_runs: [
+    { ...run, run_attempt: 1, conclusion: "success", updated_at: "2025-01-01T00:02:00Z" },
+    { ...run, conclusion: "cancelled" },
+  ] });
+  await sync();
+  expect((await stored()).workflowRuns.sort((a, b) => a.attempt - b.attempt)).toMatchObject([
+    { attempt: 1, conclusion: "SUCCESS" }, { attempt: 2, conclusion: "FAILURE" },
+  ]);
+});
+
+it("rejects invalid provider timestamps without claiming CI coverage", async () => {
+  const { sync, stored } = await setup();
+  grant();
+  respond([], { workflow_runs: [{ ...run, updated_at: "invalid" }] });
+  expect(await sync()).toMatchObject({ status: "error" });
+  expect(await stored()).toMatchObject({ workflowRuns: [], workflowRunsSyncedAt: null });
 });
 
 it("paginates both histories and keeps distinct workflow attempts", async () => {
