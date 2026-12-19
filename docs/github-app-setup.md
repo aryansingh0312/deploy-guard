@@ -6,7 +6,7 @@ The existing Auth.js OAuth app signs people in. Create a separate private GitHub
 
 1. Open [New GitHub App](https://github.com/settings/apps/new) under your personal account. Use a unique name such as `deployguard-<your-handle>-dev`. Use your GitHub profile URL as the homepage during development.
 2. Enter the development URLs below. Leave **Request user authorization (OAuth) during installation** unchecked so that GitHub shows the setup URL field. Keep user token expiration enabled. Leave device flow and redirect on update off.
-3. Clear **Active** under Webhook. Subscribe to no events yet. When the signed webhook handler exists in K, configure a public HTTPS endpoint and a dedicated random webhook secret. Plan for pull requests, workflow runs, installations and installation repository changes.
+3. Clear **Active** under Webhook. Leave subscriptions disabled while K4 only verifies deliveries. Enable production delivery after durable intake and event processing are available.
 4. Under repository permissions choose **Read-only** for Actions and Pull requests. Keep the required Metadata read permission. Leave Contents, organization and account permissions unset. Revisit Contents only if a later endpoint requires it.
 5. Select **Only on this account** and create the app. Use a separate registration for production.
 
@@ -112,6 +112,32 @@ The Server Action reserves a job in PostgreSQL before fetching data. Only one jo
 Repository metadata and history reads share two retries for transient network errors and selected HTTP failures. Delays are 250 ms and 500 ms. Authorization and token requests are outside this retry loop. A rate limit stops further reads and blocks sync for that repository until the displayed time. Retry manually after the cooldown.
 
 Execution runs in the initiating request. The job record survives a server interruption. After ten minutes, refresh to see **Interrupted** and start a new sync. Expired jobs cannot commit history. No independent worker resumes abandoned jobs.
+
+## Verify webhooks (K4)
+
+`POST /api/webhooks/github` validates deliveries without saving them. Successful responses acknowledge verification only. Repeated deliveries can pass the same checks. K5 adds durable deduplication and K6 handles events. Continue using manual sync for history.
+
+For an isolated delivery test, set a dedicated random `GITHUB_WEBHOOK_SECRET` in the ignored server environment and restart Next.js. Use exactly the same secret for the development GitHub App. Keep it separate from OAuth credentials and the app private key. GitHub needs a reachable HTTPS URL to send a live delivery. The automated checks below use temporary credentials and require no public endpoint.
+
+From the repository root, with the isolated test database running and migrated, run
+
+```powershell
+pnpm --filter web exec vitest run --pool threads --no-cache tests/unit/github-webhook.test.ts
+pnpm --filter web exec vitest run --config vitest.integration.config.ts --pool threads --no-cache tests/integration/github-webhook.test.ts
+```
+
+DeployGuard limits these JSON requests to 1 MiB. The server checks [GitHub's SHA-256 signature](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries) over the original bytes before decoding JSON. The signature authenticates the body. Delivery and event headers are validated separately against the [event format](https://docs.github.com/en/webhooks/webhook-events-and-payloads).
+
+Signed pings need no installation. Repository events require an active personal installation, matching owner and a repository linked to that installation. The supported pull request actions are opened, reopened, synchronize, closed, edited, ready_for_review and converted_to_draft. Workflow runs support requested, in_progress and completed. Installation lifecycle events are outside this milestone.
+
+| HTTP result | Meaning |
+| --- | --- |
+| 204 | Verification passed |
+| 400 | Invalid delivery ID, event, action or payload |
+| 401 | Missing or invalid signature |
+| 403 | No authorized repository binding |
+| 413 or 415 | Payload too large or unsupported media type |
+| 503 | Webhook secret unset or binding lookup unavailable |
 
 ## GitHub references
 
