@@ -11,7 +11,7 @@ export async function getRepositories(workspaceId: string): Promise<RepositorySu
         "repository:read"
     );
 
-    return prisma.repository.findMany({
+    const repositories = await prisma.repository.findMany({
         where: {
             workspaceId,
         },
@@ -31,6 +31,14 @@ export async function getRepositories(workspaceId: string): Promise<RepositorySu
             pullRequestsSyncedAt: true,
             workflowRunsSyncedAt: true,
             lastSyncFailedAt: true,
+            syncJobs: {
+                orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+                take: 1,
+                select: {
+                    status: true, createdAt: true, startedAt: true, finishedAt: true,
+                    expiresAt: true, retryAt: true, retries: true, pullsRead: true, runsRead: true,
+                },
+            },
             _count: {
                 select: {
                     pullRequests: true,
@@ -38,6 +46,14 @@ export async function getRepositories(workspaceId: string): Promise<RepositorySu
                 },
             },
         },
+    });
+    const now = new Date();
+    return repositories.map(({ syncJobs, ...repository }) => {
+        const job = syncJobs[0];
+        if (!job) return { ...repository, latestSync: null };
+        const { expiresAt, ...summary } = job;
+        if (!summary.finishedAt && expiresAt <= now) summary.status = "INTERRUPTED";
+        return { ...repository, latestSync: summary };
     });
 }
 

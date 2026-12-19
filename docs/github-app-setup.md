@@ -103,6 +103,16 @@ GitHub's `updated_at` orders snapshots within one PR or one workflow attempt. Th
 
 A merged PR stays merged and a completed attempt stays completed. A rerun has a separate attempt number. The local Prisma `updatedAt` tracks database writes and never substitutes for the provider version or completion time.
 
+## Sync jobs (K3)
+
+After applying migration 9, regenerate Prisma Client and restart the development server. Open **Repositories** and sync a controlled repository. **Latest sync** shows the most recent job, its duration, any retries and how many PRs and workflow runs GitHub returned. These counts include records already stored. An unavailable history has no count. Refresh the page to see jobs started in another tab.
+
+The Server Action reserves a job in PostgreSQL before fetching data. Only one job can run per repository. The job and history commit together on success or partial success. If the history transaction rolls back, the service records a failure separately. The table stores timing, counts and state without response bodies or credentials.
+
+Repository metadata and history reads share two retries for transient network errors and selected HTTP failures. Delays are 250 ms and 500 ms. Authorization and token requests are outside this retry loop. A rate limit stops further reads and blocks sync for that repository until the displayed time. Retry manually after the cooldown.
+
+Execution runs in the initiating request. The job record survives a server interruption. After ten minutes, refresh to see **Interrupted** and start a new sync. Expired jobs cannot commit history. No independent worker resumes abandoned jobs.
+
 ## GitHub references
 
 - [Registration options](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app)

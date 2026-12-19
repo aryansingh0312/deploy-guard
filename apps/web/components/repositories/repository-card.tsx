@@ -9,8 +9,8 @@ import {
 
 import { Badge } from "@/components/ui/badge";
 import { SyncButton } from "./sync-button";
-import { formatDateTime } from "@/lib/formatters";
-import type { RepositorySummary } from "@/types/repository";
+import { formatDateTime, formatDuration, getDurationMs } from "@/lib/formatters";
+import type { RepositorySummary, SyncSummary } from "@/types/repository";
 
 interface RepositoryCardProps {
     repository: RepositorySummary;
@@ -22,6 +22,30 @@ const connectionLabels = {
     SUSPENDED: "Suspended",
     REVOKED: "Revoked",
 };
+
+const jobLabels = {
+    PENDING: "Pending", RUNNING: "Running", SUCCEEDED: "Succeeded",
+    PARTIAL: "Partially synced", FAILED: "Failed", INTERRUPTED: "Interrupted",
+};
+
+function LatestSync({ job }: { job: SyncSummary }) {
+    const duration = getDurationMs(job.startedAt, job.finishedAt);
+    const interrupted = job.status === "INTERRUPTED";
+    const time = interrupted ? job.createdAt : job.finishedAt ?? job.startedAt ?? job.createdAt;
+    return (
+        <div className="mt-4 space-y-1 border-t pt-3 text-xs text-muted-foreground">
+            <p className="font-medium text-foreground">Latest sync · {jobLabels[job.status]}</p>
+            <p>{interrupted && "Requested "}<time dateTime={time.toISOString()}>{formatDateTime(time)}</time>
+                {!interrupted && duration !== null && <> · {duration < 1000 ? duration + " ms" : formatDuration(duration)}</>}
+                {job.retries > 0 && <> · {job.retries} {job.retries === 1 ? "retry" : "retries"}</>}
+            </p>
+            {(job.pullsRead !== null || job.runsRead !== null) && (
+                <p>Read this sync · PRs {job.pullsRead ?? "unavailable"} · CI runs {job.runsRead ?? "unavailable"}</p>
+            )}
+            {job.retryAt && <p>GitHub rate limit · Retry after {job.retryAt.toUTCString()}</p>}
+        </div>
+    );
+}
 
 function HistoryCount({ label, count, syncedAt, icon: Icon }: {
     label: string;
@@ -109,6 +133,7 @@ export function RepositoryCard({
                 <HistoryCount label="CI runs" icon={Workflow}
                     count={repository._count.workflowRuns} syncedAt={workflowRunsSyncedAt} />
             </dl>
+            {repository.latestSync && <LatestSync job={repository.latestSync} />}
             {failed && (
                 <p className="mt-3 text-xs text-destructive">
                     Sync failed {formatDateTime(lastSyncFailedAt)}. History may be incomplete.

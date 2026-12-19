@@ -210,10 +210,38 @@ model Repository {
   githubInstallation GitHubInstallation? @relation(fields: [workspaceId, githubInstallationId], references: [workspaceId, id], onDelete: NoAction, onUpdate: NoAction)
   pullRequests       PullRequest[]
   workflowRuns       WorkflowRun[]
+  syncJobs           RepositorySyncJob[]
 
   @@unique([workspaceId, githubId])
   @@index([workspaceId, githubInstallationId])
   @@index([workspaceId, createdAt])
+}
+
+enum SyncStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  PARTIAL
+  FAILED
+  INTERRUPTED
+}
+
+model RepositorySyncJob {
+  id           String     @id @default(cuid())
+  repositoryId String
+  status       SyncStatus @default(PENDING)
+  createdAt    DateTime   @default(now())
+  startedAt    DateTime?
+  finishedAt   DateTime?
+  expiresAt    DateTime
+  retryAt      DateTime?
+  retries      Int        @default(0)
+  pullsRead    Int?
+  runsRead     Int?
+
+  repository Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+
+  @@index([repositoryId, createdAt])
 }
 
 // ==========================================

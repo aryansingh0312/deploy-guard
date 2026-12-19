@@ -5,6 +5,7 @@ import { syncConnectedRepository } from "@/actions/repositories";
 import { initialActionState } from "@/types/action";
 import { prisma } from "@/lib/prisma";
 import { getGitHubAppConfig } from "@/lib/github/config";
+import { getRepositories } from "@/lib/dal/repositories";
 import { syncRepository } from "@/lib/services/repository-sync.service";
 import { authenticateAs, createWorkspaceFixture } from "../helpers/fixtures";
 
@@ -198,10 +199,12 @@ it("preserves CI history and its timestamp when GitHub fails", async () => {
   await sync();
   const before = await stored();
   grant();
-  respond([pr], pr, new Response("private provider data", { status: 503 }));
+  respond([pr], pr, ...Array.from({ length: 3 }, () => new Response("private provider data", { status: 503 })));
   const result = await sync();
   expect(result.message).toContain("CI sync failed");
   expect(result.message).not.toContain("private");
+  expect(await prisma.repositorySyncJob.findFirst({ where: { status: "PARTIAL" } }))
+    .toMatchObject({ retries: 2, pullsRead: 1, runsRead: null });
   expect(await stored()).toMatchObject({ workflowRuns: before.workflowRuns,
     workflowRunsSyncedAt: before.workflowRunsSyncedAt, pullRequests: [{ number: 1 }] });
 });
@@ -211,7 +214,94 @@ it("stops at a rate limit", async () => {
   grant();
   respond(new Response(null, { status: 429 }));
   expect((await sync()).message).toContain("rate limit");
+  await expect(sync()).rejects.toThrow("Retry after");
+  expect(await prisma.repositorySyncJob.findMany()).toMatchObject([
+    { status: "FAILED", retryAt: expect.any(Date), retries: 0 },
+  ]);
   expect(http).toHaveBeenCalledTimes(4);
+});
+
+it("recovers transient reads with one shared retry budget and exposes a scoped receipt", async () => {
+  const { sync, workspaceId } = await setup();
+  grant();
+  respond(new Response(null, { status: 502 }), [], new Response(null, { status: 504 }), { workflow_runs: [run] });
+  expect(await sync()).toMatchObject({ status: "success" });
+  const [repository] = await getRepositories(workspaceId);
+  expect(repository.latestSync).toMatchObject({
+    status: "SUCCEEDED", retries: 2, pullsRead: 0, runsRead: 1, retryAt: null,
+    startedAt: expect.any(Date), finishedAt: expect.any(Date),
+  });
+  expect(repository.latestSync).not.toHaveProperty("repositoryId");
+  expect(http).toHaveBeenCalledTimes(7);
+});
+
+it("does not retry forbidden reads", async () => {
+  const { sync } = await setup();
+  grant();
+  respond(new Response(null, { status: 403 }), { workflow_runs: [] });
+  await sync();
+  expect(http).toHaveBeenCalledTimes(5);
+  expect(await prisma.repositorySyncJob.findFirst()).toMatchObject({
+    status: "PARTIAL", retries: 0, pullsRead: null, runsRead: 0,
+  });
+});
+
+it("honors Retry-After and allows a new sync once the cooldown expires", async () => {
+  const { sync } = await setup();
+  grant();
+  const before = Date.now();
+  respond([], new Response(null, { status: 403, headers: { "retry-after": "120" } }));
+  await sync();
+  const job = await prisma.repositorySyncJob.findFirstOrThrow();
+  expect(job.retryAt?.getTime()).toBeGreaterThanOrEqual(before + 120_000);
+  expect(job.status).toBe("PARTIAL");
+  await expect(sync()).rejects.toMatchObject({ code: "CONFLICT" });
+  await prisma.repositorySyncJob.update({ where: { id: job.id }, data: { retryAt: new Date(0) } });
+  grant();
+  respond([], { workflow_runs: [] });
+  expect(await sync()).toMatchObject({ status: "success" });
+  expect(await prisma.repositorySyncJob.count()).toBe(2);
+});
+
+it("rolls back history when an expired job tries to commit", async () => {
+  const { sync, stored } = await setup();
+  grant();
+  respond([pr], pr);
+  http.mockImplementationOnce(async () => {
+    await prisma.repositorySyncJob.updateMany({ data: { expiresAt: new Date(0) } });
+    return Response.json({ workflow_runs: [run] });
+  });
+  await expect(sync()).rejects.toMatchObject({ code: "CONFLICT" });
+  expect(await stored()).toMatchObject({ pullRequests: [], workflowRuns: [], pullRequestsSyncedAt: null });
+});
+
+it("blocks a concurrent request while GitHub is responding", async () => {
+  const { sync } = await setup();
+  grant();
+  let conflict: unknown;
+  http.mockImplementationOnce(async () => {
+    conflict = await sync().catch(error => error);
+    return Response.json([]);
+  });
+  respond({ workflow_runs: [] });
+  expect(await sync()).toMatchObject({ status: "success" });
+  expect(conflict).toMatchObject({ code: "CONFLICT" });
+  expect(await prisma.repositorySyncJob.count()).toBe(1);
+  expect(http).toHaveBeenCalledTimes(5);
+});
+
+it.each(["PENDING", "RUNNING"] as const)("recovers an expired %s job", async status => {
+  const { sync, where, workspaceId } = await setup();
+  const expired = await prisma.repositorySyncJob.create({ data: {
+    repositoryId: where.id, status, createdAt: new Date(0), expiresAt: new Date(1),
+  } });
+  expect((await getRepositories(workspaceId))[0].latestSync?.status).toBe("INTERRUPTED");
+  grant();
+  respond([], { workflow_runs: [] });
+  await sync();
+  expect(await prisma.repositorySyncJob.findUnique({ where: { id: expired.id } }))
+    .toMatchObject({ status: "INTERRUPTED", finishedAt: expect.any(Date) });
+  expect((await getRepositories(workspaceId))[0].latestSync?.status).toBe("SUCCEEDED");
 });
 
 it("blocks foreign repository IDs and members before any provider request", async () => {
@@ -221,6 +311,7 @@ it("blocks foreign repository IDs and members before any provider request", asyn
   await prisma.membership.updateMany({ where: { workspaceId }, data: { role: "MEMBER" } });
   await expect(sync()).rejects.toMatchObject({ code: "FORBIDDEN" });
   expect(http).not.toHaveBeenCalled();
+  expect(await prisma.repositorySyncJob.count()).toBe(0);
 });
 
 it("rejects an unexpected repository before fetching any history", async () => {
@@ -241,4 +332,5 @@ it("discards results if the repository changes during fetch", async () => {
   });
   await expect(sync()).rejects.toMatchObject({ code: "CONFLICT" });
   expect(await stored()).toMatchObject({ name: "changed", pullRequests: [], workflowRunsSyncedAt: null });
+  expect(await prisma.repositorySyncJob.findFirst()).toMatchObject({ status: "FAILED", finishedAt: expect.any(Date) });
 });

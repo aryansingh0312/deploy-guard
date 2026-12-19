@@ -28,10 +28,11 @@ export async function connectSelectedRepositories(
 export async function syncConnectedRepository(_previous: ActionState, form: FormData): Promise<ActionState> {
   const workspace = await getCurrentWorkspace();
   try {
-    const result = await syncRepository(workspace.id, form.get("repositoryId"));
-    revalidatePath("/dashboard", "layout");
-    return result;
+    return await syncRepository(workspace.id, form.get("repositoryId"));
   } catch (error) {
     return { status: "error", message: isAppError(error) ? error.message : "Unable to save history. Try again." };
+  } finally {
+    // A failed transaction can still leave a durable failure receipt.
+    revalidatePath("/dashboard", "layout");
   }
 }

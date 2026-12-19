@@ -1,3 +1,16 @@
+import type { SyncStatus } from "@/generated/prisma/enums";
+
+export interface SyncSummary {
+    status: SyncStatus;
+    createdAt: Date;
+    startedAt: Date | null;
+    finishedAt: Date | null;
+    retryAt: Date | null;
+    retries: number;
+    pullsRead: number | null;
+    runsRead: number | null;
+}
+
 export interface RepositoryOption {
     githubId: string;
     fullName: string;
@@ -21,6 +34,7 @@ export interface RepositorySummary {
     pullRequestsSyncedAt: Date | null;
     workflowRunsSyncedAt: Date | null;
     lastSyncFailedAt: Date | null;
+    latestSync: SyncSummary | null;
 
     _count: {
         pullRequests: number;

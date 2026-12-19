@@ -11,6 +11,7 @@ export class GitHubApiError extends Error {
     message: string,
     readonly status?: number,
     readonly retryAfterSeconds?: number,
+    readonly transient = false,
   ) {
     super(message);
     this.name = "GitHubApiError";
@@ -41,7 +42,8 @@ function responseError(response: Response) {
     return new GitHubApiError("GitHub rate limit reached.", status,
       Number.isSafeInteger(delay) && delay > 0 ? delay : 60);
   }
-  return new GitHubApiError("GitHub request failed (HTTP " + status + ").", status);
+  return new GitHubApiError("GitHub request failed (HTTP " + status + ").", status,
+    undefined, [408, 500, 502, 503, 504].includes(status));
 }
 
 type AppPath = "/app" | `/app/installations/${string}` | `/app/installations?per_page=100&page=${number}`;
@@ -76,9 +78,9 @@ async function fetchJson(url: string, init: RequestInit): Promise<unknown> {
     return await response.json();
   } catch (error) {
     if (error instanceof GitHubApiError) throw error;
-    if (signal.aborted) throw new GitHubApiError("GitHub request timed out.");
+    if (signal.aborted) throw new GitHubApiError("GitHub request timed out.", undefined, undefined, true);
     if (error instanceof SyntaxError) throw new GitHubApiError("Invalid JSON from GitHub.");
-    throw new GitHubApiError("Unable to complete GitHub request.");
+    throw new GitHubApiError("Unable to complete GitHub request.", undefined, undefined, true);
   }
 }
 
@@ -225,7 +227,8 @@ export async function createInstallationToken(workspaceId: string, bindingId: st
 
 export const repositoryPageSize = 25;
 
-export async function getRepositoryReader(workspaceId: string, bindingId: string, githubId: string, ownerId: string) {
+export async function getRepositoryReader(workspaceId: string, bindingId: string, githubId: string, ownerId: string,
+  retryRead: (load: () => Promise<unknown>) => Promise<unknown>) {
   const id = z.int().positive().parse(Number(githubId));
   const { token } = await createInstallationToken(workspaceId, bindingId, false, id);
   const headers = {
@@ -234,7 +237,8 @@ export async function getRepositoryReader(workspaceId: string, bindingId: string
     "User-Agent": "DeployGuard",
     "X-GitHub-Api-Version": "2026-03-10",
   };
-  const result = repositoryPage.parse(await fetchJson("https://api.github.com/installation/repositories", { headers }));
+  const result = repositoryPage.parse(await retryRead(() =>
+    fetchJson("https://api.github.com/installation/repositories", { headers })));
   const repo = result.repositories[0];
   if (result.total_count !== 1 || !repo || repo.id !== githubId || repo.owner.id !== ownerId ||
       !/^[\w-]+\/[\w.-]+$/.test(repo.full_name) || ["..", "."].includes(repo.name) ||
@@ -244,7 +248,8 @@ export async function getRepositoryReader(workspaceId: string, bindingId: string
   return {
     metadata: { name: repo.name, fullName: repo.full_name, description: repo.description,
       defaultBranch: repo.default_branch, isPrivate: repo.private },
-    read: (path: string) => fetchJson("https://api.github.com/repos/" + repo.full_name + path, { headers }),
+    read: (path: string) => retryRead(() =>
+      fetchJson("https://api.github.com/repos/" + repo.full_name + path, { headers })),
   };
 }
 

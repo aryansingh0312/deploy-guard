@@ -12,13 +12,22 @@ function card(overrides: Partial<RepositorySummary> = {}, canSync = false) {
   const repository: RepositorySummary = {
     id: "one", name: "demo", fullName: "fixture/demo", isPrivate: true, description: null,
     createdAt: date, updatedAt: date, defaultBranch: "main", githubInstallation: { status: "ACTIVE" },
-    pullRequestsSyncedAt: null, workflowRunsSyncedAt: null, lastSyncFailedAt: null,
+    pullRequestsSyncedAt: null, workflowRunsSyncedAt: null, lastSyncFailedAt: null, latestSync: null,
     _count: { pullRequests: 0, workflowRuns: 0 }, ...overrides,
   };
   return renderToStaticMarkup(createElement(RepositoryCard, { repository, canSync }));
 }
 
 describe("repository status card", () => {
+  it("shows measured duration, cooldown and partial counts without inventing zero", () => {
+    const html = card({ latestSync: {
+      status: "PARTIAL", startedAt: date, createdAt: date, finishedAt: new Date(date.getTime() + 321),
+      retries: 1, pullsRead: 0, runsRead: null, retryAt: date,
+    } });
+    for (const label of ["Partially synced", "321 ms", "1 retry", "PRs 0", "CI runs unavailable", "Retry after"]) {
+      expect(html).toContain(label);
+    }
+  });
   it("offers sync only for authorized active connections", () => {
     expect(card({}, true)).toContain("Sync repository");
     expect(card()).not.toContain("Sync repository");
