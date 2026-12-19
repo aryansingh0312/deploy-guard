@@ -1,4 +1,4 @@
-import { hasWebhookBinding } from "@/lib/dal/github-webhooks";
+import { registerWebhookDelivery } from "@/lib/dal/github-webhooks";
 import { parseWebhook, readWebhookBytes, validWebhookSignature } from "@/lib/github/webhook";
 
 function respond(status: number) {
@@ -26,10 +26,11 @@ export async function POST(request: Request) {
   if (delivery.event === "ping") return respond(204);
 
   try {
-    if (!await hasWebhookBinding(delivery)) return respond(403);
+    const result = await registerWebhookDelivery(delivery);
+    if (result === "forbidden") return respond(403);
+    if (result === "conflict") return respond(409);
+    return respond(204);
   } catch {
     return respond(503);
   }
-  // K4 verifies only. Do not enable production delivery until durable intake exists.
-  return respond(204);
 }

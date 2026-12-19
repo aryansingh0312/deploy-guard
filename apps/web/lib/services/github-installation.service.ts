@@ -23,16 +23,24 @@ export async function refreshInstallationAccess(workspaceId: string) {
 
   const status = await checkInstallationAccess(binding);
   // Compare the version we inspected, so a delayed result cannot undo a newer decision.
-  const result = await prisma.gitHubInstallation.updateMany({
-    where: {
-      workspaceId, id: binding.id, status: binding.status, updatedAt: binding.updatedAt,
-      workspace: { memberships: { some: {
-        id: member.id, userId: member.userId, role: member.role,
-      } } },
-    },
-    data: { status, lastVerifiedAt: new Date() },
+  await prisma.$transaction(async tx => {
+    const result = await tx.gitHubInstallation.updateMany({
+      where: {
+        workspaceId, id: binding.id, status: binding.status, updatedAt: binding.updatedAt,
+        workspace: { memberships: { some: {
+          id: member.id, userId: member.userId, role: member.role,
+        } } },
+      },
+      data: { status, lastVerifiedAt: new Date() },
+    });
+    if (result.count !== 1) throw new ConflictError("Installation or permissions changed.");
+    if (status === "REVOKED") {
+      await tx.webhookDelivery.updateMany({
+        where: { installationId: binding.installationId, repository: { workspaceId }, status: "PENDING" },
+        data: { status: "CANCELLED" },
+      });
+    }
   });
-  if (result.count !== 1) throw new ConflictError("Installation or permissions changed.");
   return status;
 }
 

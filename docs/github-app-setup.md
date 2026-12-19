@@ -6,7 +6,7 @@ The existing Auth.js OAuth app signs people in. Create a separate private GitHub
 
 1. Open [New GitHub App](https://github.com/settings/apps/new) under your personal account. Use a unique name such as `deployguard-<your-handle>-dev`. Use your GitHub profile URL as the homepage during development.
 2. Enter the development URLs below. Leave **Request user authorization (OAuth) during installation** unchecked so that GitHub shows the setup URL field. Keep user token expiration enabled. Leave device flow and redirect on update off.
-3. Clear **Active** under Webhook. Leave subscriptions disabled while K4 only verifies deliveries. Enable production delivery after durable intake and event processing are available.
+3. Clear **Active** under Webhook. Leave production subscriptions disabled until K6 processes the recorded deliveries.
 4. Under repository permissions choose **Read-only** for Actions and Pull requests. Keep the required Metadata read permission. Leave Contents, organization and account permissions unset. Revisit Contents only if a later endpoint requires it.
 5. Select **Only on this account** and create the app. Use a separate registration for production.
 
@@ -115,7 +115,7 @@ Execution runs in the initiating request. The job record survives a server inter
 
 ## Verify webhooks (K4)
 
-`POST /api/webhooks/github` validates deliveries without saving them. Successful responses acknowledge verification only. Repeated deliveries can pass the same checks. K5 adds durable deduplication and K6 handles events. Continue using manual sync for history.
+`POST /api/webhooks/github` verifies deliveries and records authorized repository events. Continue using manual sync for history until K6 processes those records.
 
 For an isolated delivery test, set a dedicated random `GITHUB_WEBHOOK_SECRET` in the ignored server environment and restart Next.js. Use exactly the same secret for the development GitHub App. Keep it separate from OAuth credentials and the app private key. GitHub needs a reachable HTTPS URL to send a live delivery. The automated checks below use temporary credentials and require no public endpoint.
 
@@ -132,12 +132,23 @@ Signed pings need no installation. Repository events require an active personal 
 
 | HTTP result | Meaning |
 | --- | --- |
-| 204 | Verification passed |
+| 204 | Signed ping, recorded event or matching redelivery |
 | 400 | Invalid delivery ID, event, action or payload |
 | 401 | Missing or invalid signature |
 | 403 | No authorized repository binding |
+| 409 | Existing delivery ID with different content or binding |
 | 413 or 415 | Payload too large or unsupported media type |
-| 503 | Webhook secret unset or binding lookup unavailable |
+| 503 | Webhook secret unset or database transaction unavailable |
+
+## Durable webhook receipts (K5)
+
+Apply migration ten, regenerate Prisma Client and restart Next.js. Each accepted repository event records its delivery UUID, local repository, external installation, event, action, resource identifiers, provider timestamp when available, SHA-256 body digest, status and local timestamps. No raw payload or credentials are stored. Pings create no records.
+
+The intake transaction locks the connected repository and checks the active personal installation before inserting. PostgreSQL enforces one receipt per delivery UUID. A matching redelivery leaves the original status intact. After a 503, correct the configuration or database problem and [redeliver the failed event](https://docs.github.com/en/webhooks/using-webhooks/best-practices-for-using-webhooks#use-the-x-github-delivery-header). Reusing an ID with a changed body returns 409. The ID comes from an unsigned header, so a new ID can produce another receipt for the same body.
+
+Strictly older snapshots are marked STALE when a newer eligible receipt or imported version exists for the same PR or workflow attempt. A newer receipt can supersede older pending receipts. Equal and undated versions stay pending for reconciliation. Confirmed local revocation cancels pending receipts. Unlinked repositories fail authorization and local repository deletion cascades to receipts.
+
+K6 must recheck installation access and repository ownership before processing pending receipts, fetch current state, and retain conditional history writes. Installation and repository removal notifications are still outside the supported event list.
 
 ## GitHub references
 

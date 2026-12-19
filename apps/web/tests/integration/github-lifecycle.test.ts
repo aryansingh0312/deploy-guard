@@ -72,11 +72,17 @@ describe("GitHub installation lifecycle", () => {
   it("confirms removal, retains history and refuses to reactivate the old binding", async () => {
     const { workspaceId, binding, repository, read } = await setup();
     const run = await createWorkflowFixture(repository.id, "keep", "SUCCESS", 500);
+    const delivery = await prisma.webhookDelivery.create({ data: {
+      deliveryId: crypto.randomUUID(), repositoryId: repository.id, installationId: binding.installationId,
+      event: "workflow_run", action: "completed", resourceId: "123", runAttempt: 1, bodyDigest: "a".repeat(64),
+    } });
     http.mockResolvedValueOnce(new Response(null, { status: 404 }))
       .mockResolvedValueOnce(Response.json(app))
       .mockResolvedValueOnce(Response.json([]));
     expect(await refreshInstallationAccess(workspaceId)).toBe("REVOKED");
     expect((await read()).status).toBe("REVOKED");
+    expect(await prisma.webhookDelivery.findUnique({ where: { deliveryId: delivery.deliveryId } }))
+      .toMatchObject({ status: "CANCELLED" });
     expect(await prisma.workflowRun.findUnique({ where: { id: run.id } })).toEqual(run);
     await expect(createInstallationToken(workspaceId, binding.id)).rejects.toThrow("unavailable");
     await expect(refreshInstallationAccess(workspaceId)).rejects.toThrow("No installation");

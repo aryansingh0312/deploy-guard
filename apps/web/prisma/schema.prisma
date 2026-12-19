@@ -211,10 +211,41 @@ model Repository {
   pullRequests       PullRequest[]
   workflowRuns       WorkflowRun[]
   syncJobs           RepositorySyncJob[]
+  webhookDeliveries  WebhookDelivery[]
 
   @@unique([workspaceId, githubId])
   @@index([workspaceId, githubInstallationId])
   @@index([workspaceId, createdAt])
+}
+
+enum WebhookDeliveryStatus {
+  PENDING
+  PROCESSING
+  PROCESSED
+  FAILED
+  STALE
+  CANCELLED
+}
+
+model WebhookDelivery {
+  deliveryId      String                @id @db.Uuid
+  repositoryId    String
+  installationId  String
+  event           String
+  action          String
+  resourceId      String
+  pullNumber      Int?
+  runAttempt      Int?
+  githubUpdatedAt DateTime?
+  bodyDigest      String                @db.Char(64)
+  status          WebhookDeliveryStatus @default(PENDING)
+  receivedAt      DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  repository Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+
+  @@index([repositoryId, status, receivedAt])
+  @@index([repositoryId, event, resourceId, runAttempt, githubUpdatedAt], map: "WebhookDelivery_resource_version_idx")
 }
 
 enum SyncStatus {

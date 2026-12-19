@@ -1,23 +1,72 @@
 import "server-only";
 
 import { prisma } from "@/lib/prisma";
+import type { RepositoryDelivery } from "@/lib/github/webhook";
+import type { Prisma } from "@/generated/prisma/client";
 
-// A webhook has no browser session. The unique installation identifies the workspace.
-// The composite repository foreign key enforces that both records share it.
-export async function hasWebhookBinding(input: {
-  installationId: string;
-  repositoryId: string;
-  ownerId: string;
-}) {
-  const installation = await prisma.gitHubInstallation.findUnique({
-    where: {
-      installationId: input.installationId,
-      accountId: input.ownerId,
-      accountType: "USER",
-      status: "ACTIVE",
-      repositories: { some: { githubId: input.repositoryId } },
-    },
+async function newerHistory(tx: Prisma.TransactionClient, repositoryId: string, input: RepositoryDelivery) {
+  if (!input.githubUpdatedAt) return false;
+  const githubUpdatedAt = { gt: input.githubUpdatedAt };
+  if (input.pullNumber !== null) {
+    return !!await tx.pullRequest.findFirst({
+      where: { repositoryId, number: input.pullNumber, githubId: input.resourceId, githubUpdatedAt },
+      select: { id: true },
+    });
+  }
+  if (input.runAttempt === null) throw new Error("Missing workflow attempt.");
+  return !!await tx.workflowRun.findFirst({
+    where: { repositoryId, githubRunId: input.resourceId, attempt: input.runAttempt, githubUpdatedAt },
     select: { id: true },
   });
-  return installation !== null;
+}
+
+export async function registerWebhookDelivery(input: RepositoryDelivery) {
+  return prisma.$transaction(async tx => {
+    // Resolve the local repository from the signed identifiers. Serialize decisions
+    // for this repository and prevent a concurrent unlink or installation revocation.
+    const [repo] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT r.id FROM "Repository" r
+      JOIN "GitHubInstallation" i ON i.id = r."githubInstallationId" AND i."workspaceId" = r."workspaceId"
+      WHERE i."installationId" = ${input.installationId} AND i."accountId" = ${input.ownerId}
+        AND i."accountType" = 'USER' AND i.status = 'ACTIVE' AND r."githubId" = ${input.repositoryId}
+      FOR UPDATE OF r FOR SHARE OF i
+    `;
+    if (!repo) return "forbidden";
+
+    const { event, action, resourceId, pullNumber, runAttempt, installationId, deliveryId,
+      githubUpdatedAt, bodyDigest } = input;
+    const resource = { repositoryId: repo.id, installationId, event, resourceId, pullNumber, runAttempt };
+    const inserted = await tx.webhookDelivery.createMany({
+      data: [{ ...resource, deliveryId, action, githubUpdatedAt, bodyDigest }],
+      skipDuplicates: true,
+    });
+    if (!inserted.count) {
+      // Redelivery cannot reset an existing job, even after processing or failure.
+      const match = await tx.webhookDelivery.findUnique({
+        where: { deliveryId, ...resource, bodyDigest }, select: { deliveryId: true },
+      });
+      return match ? "duplicate" : "conflict";
+    }
+
+    // Equal or missing timestamps cannot establish order. K6 must refresh current
+    // provider state and apply the same version guards as manual synchronization.
+    if (githubUpdatedAt) {
+      const newer = await tx.webhookDelivery.findFirst({
+        where: { ...resource, githubUpdatedAt: { gt: githubUpdatedAt },
+          status: { in: ["PENDING", "PROCESSING", "PROCESSED"] } },
+        select: { deliveryId: true },
+      });
+      if (newer || await newerHistory(tx, repo.id, input)) {
+        await tx.webhookDelivery.updateMany({
+          where: { ...resource, deliveryId }, data: { status: "STALE" },
+        });
+      } else {
+        await tx.webhookDelivery.updateMany({
+          where: { ...resource, status: "PENDING", githubUpdatedAt: { lt: githubUpdatedAt } },
+          data: { status: "STALE" },
+        });
+      }
+    }
+    return "registered";
+  });
 }

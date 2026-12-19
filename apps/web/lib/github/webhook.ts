@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 
 // This endpoint only accepts small JSON event envelopes.
@@ -37,15 +37,17 @@ export function validWebhookSignature(bytes: Buffer, signature: string, secret: 
 }
 
 const id = z.int().positive().transform(String);
+const positiveInt = z.int().positive().max(2147483647);
+const version = z.iso.datetime({ offset: true }).nullish().transform(value => value ? new Date(value) : null);
 const repositoryEvent = z.object({
   installation: z.object({ id }),
   repository: z.object({ id, owner: z.object({ id }) }),
 });
 const pull = repositoryEvent.extend({
   action: z.enum(["opened", "reopened", "synchronize", "closed", "edited", "ready_for_review", "converted_to_draft"]),
-  number: id,
+  number: positiveInt,
   pull_request: z.object({
-    id, number: id, base: z.object({ repo: z.object({ id }) }),
+    id, number: positiveInt, updated_at: version, base: z.object({ repo: z.object({ id }) }),
   }),
 }).refine(event => event.number === event.pull_request.number &&
   event.repository.id === event.pull_request.base.repo.id);
@@ -53,7 +55,7 @@ const pull = repositoryEvent.extend({
 const workflow = repositoryEvent.extend({
   action: z.enum(["requested", "in_progress", "completed"]),
   workflow_run: z.object({
-    id, run_attempt: z.int().positive(), repository: z.object({ id }),
+    id, run_attempt: positiveInt, updated_at: version, repository: z.object({ id }),
   }),
 }).refine(event => event.repository.id === event.workflow_run.repository.id);
 
@@ -71,9 +73,16 @@ export function parseWebhook(headers: Headers, bytes: Buffer) {
   if (event !== "pull_request" && event !== "workflow_run") return null;
   const result = (event === "pull_request" ? pull : workflow).safeParse(body);
   if (!result.success) return null;
-  const { installation, repository } = result.data;
+  const data = result.data;
+  const resource = "pull_request" in data ? data.pull_request : data.workflow_run;
   return {
-    event, deliveryId: delivery.data, installationId: installation.id,
-    repositoryId: repository.id, ownerId: repository.owner.id,
+    event, deliveryId: delivery.data, installationId: data.installation.id,
+    repositoryId: data.repository.id, ownerId: data.repository.owner.id,
+    action: data.action, resourceId: resource.id, githubUpdatedAt: resource.updated_at,
+    pullNumber: "number" in resource ? resource.number : null,
+    runAttempt: "run_attempt" in resource ? resource.run_attempt : null,
+    bodyDigest: createHash("sha256").update(bytes).digest("hex"),
   } as const;
 }
+
+export type RepositoryDelivery = Exclude<ReturnType<typeof parseWebhook>, null | { event: "ping" }>;
