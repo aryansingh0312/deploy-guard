@@ -46,7 +46,7 @@ function responseError(response: Response) {
 
 type AppPath = "/app" | `/app/installations/${string}` | `/app/installations?per_page=100&page=${number}`;
 
-async function request(config: Config, path: AppPath, metadataOnly = false): Promise<unknown> {
+async function request(config: Config, path: AppPath, metadataOnly = false, repositoryId?: number): Promise<unknown> {
   const tokenRequest = path.endsWith("/access_tokens");
   return fetchJson("https://api.github.com" + path, {
     method: tokenRequest ? "POST" : "GET",
@@ -58,6 +58,7 @@ async function request(config: Config, path: AppPath, metadataOnly = false): Pro
       ...(tokenRequest && { "Content-Type": "application/json" }),
     },
     body: tokenRequest ? JSON.stringify({
+      ...(repositoryId === undefined ? {} : { repository_ids: [repositoryId] }),
       permissions: metadataOnly
         ? { metadata: "read" }
         : { metadata: "read", actions: "read", pull_requests: "read" },
@@ -196,7 +197,7 @@ export async function checkInstallationAccess(binding: { installationId: string;
 }
 
 // The caller supplies a local binding ID. Never accept an external installation ID here.
-export async function createInstallationToken(workspaceId: string, bindingId: string, metadataOnly = false) {
+export async function createInstallationToken(workspaceId: string, bindingId: string, metadataOnly = false, repositoryId?: number) {
   // Keep session and database dependencies out of the standalone app verification CLI.
   const { getActiveInstallation } = await import("@/lib/dal/github-installations");
   const installation = await getActiveInstallation(workspaceId, bindingId);
@@ -215,7 +216,7 @@ export async function createInstallationToken(workspaceId: string, bindingId: st
     token: z.string().regex(/^\S+$/),
     expires_at: z.iso.datetime({ offset: true }),
   }).safeParse(await request(getGitHubAppConfig(),
-    `/app/installations/${installation.installationId}/access_tokens`, metadataOnly));
+    `/app/installations/${installation.installationId}/access_tokens`, metadataOnly, repositoryId));
   if (!result.success || Date.parse(result.data.expires_at) <= Date.now()) {
     throw new GitHubApiError("Invalid or expired GitHub installation token.");
   }
@@ -223,6 +224,29 @@ export async function createInstallationToken(workspaceId: string, bindingId: st
 }
 
 export const repositoryPageSize = 25;
+
+export async function getRepositoryReader(workspaceId: string, bindingId: string, githubId: string, ownerId: string) {
+  const id = z.int().positive().parse(Number(githubId));
+  const { token } = await createInstallationToken(workspaceId, bindingId, false, id);
+  const headers = {
+    Accept: "application/vnd.github+json",
+    Authorization: "Bearer " + token,
+    "User-Agent": "DeployGuard",
+    "X-GitHub-Api-Version": "2026-03-10",
+  };
+  const result = repositoryPage.parse(await fetchJson("https://api.github.com/installation/repositories", { headers }));
+  const repo = result.repositories[0];
+  if (result.total_count !== 1 || !repo || repo.id !== githubId || repo.owner.id !== ownerId ||
+      !/^[\w-]+\/[\w.-]+$/.test(repo.full_name) || ["..", "."].includes(repo.name) ||
+      repo.full_name.split("/")[1] !== repo.name) {
+    throw new GitHubApiError("Repository access changed.");
+  }
+  return {
+    metadata: { name: repo.name, fullName: repo.full_name, description: repo.description,
+      defaultBranch: repo.default_branch, isPrivate: repo.private },
+    read: (path: string) => fetchJson("https://api.github.com/repos/" + repo.full_name + path, { headers }),
+  };
+}
 
 const repositoryPage = z.object({
   total_count: z.int().nonnegative(),

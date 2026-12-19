@@ -8,11 +8,13 @@ import {
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import { SyncButton } from "./sync-button";
 import { formatDateTime } from "@/lib/formatters";
 import type { RepositorySummary } from "@/types/repository";
 
 interface RepositoryCardProps {
     repository: RepositorySummary;
+    canSync?: boolean;
 }
 
 const connectionLabels = {
@@ -46,6 +48,7 @@ function HistoryCount({ label, count, syncedAt, icon: Icon }: {
 
 export function RepositoryCard({
     repository,
+    canSync,
 }: RepositoryCardProps) {
     const VisibilityIcon = repository.isPrivate
         ? Lock
@@ -111,6 +114,7 @@ export function RepositoryCard({
                     Sync failed {formatDateTime(lastSyncFailedAt)}. History may be incomplete.
                 </p>
             )}
+            {canSync && connection === "ACTIVE" && <SyncButton id={repository.id} />}
         </article>
     );
 }

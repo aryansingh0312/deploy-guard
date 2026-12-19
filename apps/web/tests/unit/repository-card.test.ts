@@ -1,22 +1,29 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { RepositoryCard } from "@/components/repositories/repository-card";
 import type { RepositorySummary } from "@/types/repository";
 
 const date = new Date("2026-12-15T08:00:00Z");
 
-function card(overrides: Partial<RepositorySummary> = {}) {
+vi.mock("@/actions/repositories", () => ({ syncConnectedRepository: vi.fn() }));
+
+function card(overrides: Partial<RepositorySummary> = {}, canSync = false) {
   const repository: RepositorySummary = {
     id: "one", name: "demo", fullName: "fixture/demo", isPrivate: true, description: null,
     createdAt: date, updatedAt: date, defaultBranch: "main", githubInstallation: { status: "ACTIVE" },
     pullRequestsSyncedAt: null, workflowRunsSyncedAt: null, lastSyncFailedAt: null,
     _count: { pullRequests: 0, workflowRuns: 0 }, ...overrides,
   };
-  return renderToStaticMarkup(createElement(RepositoryCard, { repository }));
+  return renderToStaticMarkup(createElement(RepositoryCard, { repository, canSync }));
 }
 
 describe("repository status card", () => {
+  it("offers sync only for authorized active connections", () => {
+    expect(card({}, true)).toContain("Sync repository");
+    expect(card()).not.toContain("Sync repository");
+    expect(card({ githubInstallation: { status: "SUSPENDED" } }, true)).not.toContain("Sync repository");
+  });
   it("distinguishes a connected repository from imported history", () => {
     expect(card()).toContain("Connected");
     expect(card().match(/Never synced/g)).toHaveLength(2);

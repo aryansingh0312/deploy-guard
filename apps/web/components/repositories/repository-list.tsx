@@ -6,10 +6,12 @@ import type { RepositorySummary } from "@/types/repository";
 
 interface RepositoryListProps {
     repositories: RepositorySummary[];
+    canSync: boolean;
 }
 
 export function RepositoryList({
     repositories,
+    canSync,
 }: RepositoryListProps) {
     if (repositories.length === 0) {
         return (
@@ -27,6 +29,7 @@ export function RepositoryList({
                 <RepositoryCard
                     key={repository.id}
                     repository={repository}
+                    canSync={canSync}
                 />
             ))}
         </div>

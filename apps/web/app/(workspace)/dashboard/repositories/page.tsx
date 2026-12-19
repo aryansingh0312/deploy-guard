@@ -39,7 +39,7 @@ async function RepositoriesContent() {
 
             <RepositoryStats repositories={repositories} />
 
-            <RepositoryList repositories={repositories} />
+            <RepositoryList repositories={repositories} canSync={hasPermission(workspace.role, "repository:connect")} />
         </div>
     );
 }

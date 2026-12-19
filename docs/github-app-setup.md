@@ -69,7 +69,7 @@ Before binding, the transaction rechecks the session, membership, linked identit
 
 Open Repositories → Connect repository. Select repositories from the current page, then choose Connect selected. Reopen the picker to confirm the rows show Connected. Save each page separately. The picker uses a metadata-only installation token for [GitHub's installation repository list](https://docs.github.com/en/rest/apps/installations#list-repositories-accessible-to-the-app-installation).
 
-Each submission checks the current grant page again and writes up to 25 repositories in one transaction. If access or page ordering changed, refresh and reselect. Existing rows keep their local IDs and history. A repository linked to a different installation cannot be reassigned here. PR and workflow counts reflect only locally stored records until ingestion is implemented.
+Each submission checks the current grant page again and writes up to 25 repositories in one transaction. If access or page ordering changed, refresh and reselect. Existing rows keep their local IDs and history. A repository linked to a different installation cannot be reassigned here. PR and workflow counts reflect locally stored records.
 
 ## Read repository status (J7)
 
@@ -77,7 +77,7 @@ Connection badges use the locally stored installation status. An unlinked reposi
 
 Each repository tracks PR and workflow imports independently. Only set `pullRequestsSyncedAt` or `workflowRunsSyncedAt` when the corresponding history import completes successfully, including an empty result. Never infer these dates from metadata updates, installation verification or another repository. A dash means no import date and no stored records. Positive counts without an import date are labeled as local records.
 
-On failure retain prior successful dates and record `lastSyncFailedAt`. The warning persists until both histories have a successful import at or after the failure. Ingestion is planned for milestone K.
+On failure retain prior successful dates and record `lastSyncFailedAt`. The warning persists until both histories have a successful import at or after the failure.
 
 ## Verify installation access (J8)
 
@@ -86,6 +86,14 @@ Owners and admins can use **Settings → Integrations → Check GitHub access** 
 Before issuing a token, the server checks the [authenticated app installation](https://docs.github.com/en/rest/apps/apps#get-an-installation-for-the-authenticated-app) and compares the app, account and installation IDs. This check blocks requests on failure. Use the settings action to persist the latest result. Webhook updates are planned for K.
 
 On a 404 the server verifies the configured app identity and checks the app installation list for absence. If the response is inconclusive, including when ten full pages are exhausted, the stored status stays unchanged. Timeouts, rate limits, unexpected responses and credential errors also preserve the previous status. Refreshing access never deletes repository or CI history.
+
+## Import recent history (K1)
+
+As an owner or admin, open **Repositories** and choose **Sync repository** on an active connection. The server scopes a read-only token to that repository and verifies its ID and owner. It refreshes metadata, up to 20 recently updated [pull requests](https://docs.github.com/en/rest/pulls/pulls) with individual change counts, and up to 100 recent [workflow runs](https://docs.github.com/en/rest/actions/workflow-runs). Each click reads the recent window again. Older stored rows remain available. Run attempts are distinct when observed.
+
+Check both sync dates. A successful empty import displays zero when there are no stored records. If one history fails, its previous data and success date remain. Check installation access and permissions before retrying. Wait for the rate limit to reset if prompted.
+
+The run list supplies creation and update times. An update can occur after completion, so imported runs without a known completion time stay out of duration and completion-based activity calculations.
 
 ## GitHub references
 

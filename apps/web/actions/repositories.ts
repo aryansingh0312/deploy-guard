@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { getCurrentWorkspace } from "@/lib/dal/workspaces";
 import { isAppError } from "@/lib/errors";
 import { connectRepositories } from "@/lib/services/repository-connection.service";
+import { syncRepository } from "@/lib/services/repository-sync.service";
 import type { ActionState } from "@/types/action";
 
 export async function connectSelectedRepositories(
@@ -22,4 +23,15 @@ export async function connectSelectedRepositories(
   }
   revalidatePath("/dashboard", "layout");
   redirect("/dashboard/repositories");
+}
+
+export async function syncConnectedRepository(_previous: ActionState, form: FormData): Promise<ActionState> {
+  const workspace = await getCurrentWorkspace();
+  try {
+    const result = await syncRepository(workspace.id, form.get("repositoryId"));
+    revalidatePath("/dashboard", "layout");
+    return result;
+  } catch (error) {
+    return { status: "error", message: isAppError(error) ? error.message : "Unable to save history. Try again." };
+  }
 }
