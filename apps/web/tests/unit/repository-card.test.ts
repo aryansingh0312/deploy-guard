@@ -1,0 +1,46 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { RepositoryCard } from "@/components/repositories/repository-card";
+import type { RepositorySummary } from "@/types/repository";
+
+const date = new Date("2026-12-15T08:00:00Z");
+
+function card(overrides: Partial<RepositorySummary> = {}) {
+  const repository: RepositorySummary = {
+    id: "one", name: "demo", fullName: "fixture/demo", isPrivate: true, description: null,
+    createdAt: date, updatedAt: date, defaultBranch: "main", githubInstallation: { status: "ACTIVE" },
+    pullRequestsSyncedAt: null, workflowRunsSyncedAt: null, lastSyncFailedAt: null,
+    _count: { pullRequests: 0, workflowRuns: 0 }, ...overrides,
+  };
+  return renderToStaticMarkup(createElement(RepositoryCard, { repository }));
+}
+
+describe("repository status card", () => {
+  it("distinguishes a connected repository from imported history", () => {
+    expect(card()).toContain("Connected");
+    expect(card().match(/Never synced/g)).toHaveLength(2);
+    expect(card().match(/>—</g)).toHaveLength(2);
+  });
+
+  it("shows zero for a successful empty import and leaves the other history unknown", () => {
+    const html = card({ workflowRunsSyncedAt: date });
+    expect(html).toContain(">0<");
+    expect(html).toContain(date.toISOString());
+    expect(html).toContain(">—<");
+  });
+
+  it("keeps existing records visible without claiming a successful sync", () => {
+    const html = card({ githubInstallation: null, _count: { pullRequests: 3, workflowRuns: 0 } });
+    expect(html).toContain("Not linked");
+    expect(html).toContain(">3<");
+    expect(html).toContain("Stored locally");
+  });
+
+  it("shows a failure until both histories have recovered", () => {
+    const newer = new Date(date.getTime() + 60000);
+    expect(card({ lastSyncFailedAt: date, workflowRunsSyncedAt: newer })).toContain("Sync failed");
+    expect(card({ lastSyncFailedAt: date, workflowRunsSyncedAt: newer, pullRequestsSyncedAt: newer }))
+      .not.toContain("Sync failed");
+  });
+});

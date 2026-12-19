@@ -80,7 +80,14 @@ async function PullRequestsContent({
                 description="Monitor code changes across your engineering workspace."
             />
 
-            <PullRequestStats stats={stats} />
+            {repositories.some((repo) => !repo.pullRequestsSyncedAt) && (
+                <p className="text-sm text-muted-foreground">
+                    Pull request history is incomplete. Only locally recorded pull requests are shown.
+                </p>
+            )}
+            {(stats.total > 0 || repositories.every((repo) => repo.pullRequestsSyncedAt)) && (
+                <PullRequestStats stats={stats} />
+            )}
 
             <PullRequestFilters
                 key={search ?? ""}

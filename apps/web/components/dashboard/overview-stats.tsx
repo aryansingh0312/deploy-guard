@@ -21,21 +21,21 @@ export function OverviewStats({
             <MetricCard
                 title="Repositories"
                 value={String(stats.repositories)}
-                description="Connected repositories"
+                description="Saved in this workspace"
                 icon={GitBranch}
             />
 
             <MetricCard
                 title="Open pull requests"
-                value={String(stats.openPullRequests)}
-                description="Awaiting review or merge"
+                value={stats.openPullRequests ?? "—"}
+                description={stats.prIncomplete ? "History incomplete" : "Awaiting review or merge"}
                 icon={GitPullRequest}
             />
 
             <MetricCard
                 title="CI workflow runs"
-                value={String(stats.workflowRuns)}
-                description="Recorded workflow attempts"
+                value={stats.workflowRuns ?? "—"}
+                description={stats.ciIncomplete ? "History incomplete" : "Recorded workflow attempts"}
                 icon={Workflow}
             />
 
@@ -48,8 +48,8 @@ export function OverviewStats({
                 }
                 description={
                     stats.ciSuccessRate === null
-                        ? "No completed runs yet"
-                        : "Successful completed runs"
+                        ? "No completed runs recorded"
+                        : "Based on recorded runs"
                 }
                 icon={Activity}
             />

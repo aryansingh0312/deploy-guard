@@ -48,7 +48,7 @@ export function CIActivityChart({
                 </p>
             </div>
 
-            <div className="h-[300px] w-full min-w-0">
+            {hasActivity && <div className="h-[300px] w-full min-w-0">
                 <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={data}>
                         <CartesianGrid
@@ -115,7 +115,7 @@ export function CIActivityChart({
                         />
                     </BarChart>
                 </ResponsiveContainer>
-            </div>
+            </div>}
 
             {!hasActivity && (
                 <p className="mt-3 text-center text-xs text-muted-foreground">

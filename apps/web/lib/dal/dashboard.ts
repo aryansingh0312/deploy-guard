@@ -18,14 +18,15 @@ export const getDashboardStats = cache(
         );
 
         const [
-            repositories,
+            coverage,
             openPullRequests,
             workflowRuns,
             completedRuns,
             successfulRuns,
         ] = await Promise.all([
-            prisma.repository.count({
+            prisma.repository.aggregate({
                 where: { workspaceId },
+                _count: { _all: true, pullRequestsSyncedAt: true, workflowRunsSyncedAt: true },
             }),
 
             prisma.pullRequest.count({
@@ -68,10 +69,15 @@ export const getDashboardStats = cache(
                 )
                 : null;
 
+        const repositories = coverage._count._all;
+        const prIncomplete = coverage._count.pullRequestsSyncedAt < repositories;
+        const ciIncomplete = coverage._count.workflowRunsSyncedAt < repositories;
         return {
             repositories,
-            openPullRequests,
-            workflowRuns,
+            prIncomplete,
+            ciIncomplete,
+            openPullRequests: prIncomplete && !openPullRequests ? null : openPullRequests,
+            workflowRuns: ciIncomplete && !workflowRuns ? null : workflowRuns,
             ciSuccessRate,
         };
     }

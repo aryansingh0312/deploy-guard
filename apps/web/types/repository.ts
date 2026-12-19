@@ -15,6 +15,12 @@ export interface RepositorySummary {
     isPrivate: boolean;
     createdAt: Date;
     updatedAt: Date;
+    githubInstallation: {
+        status: "ACTIVE" | "SUSPENDED" | "REVOKED";
+    } | null;
+    pullRequestsSyncedAt: Date | null;
+    workflowRunsSyncedAt: Date | null;
+    lastSyncFailedAt: Date | null;
 
     _count: {
         pullRequests: number;

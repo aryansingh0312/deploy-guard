@@ -190,17 +190,21 @@ model GitHubInstallation {
 }
 
 model Repository {
-  id                   String   @id @default(cuid())
+  id                   String    @id @default(cuid())
   workspaceId          String
   githubInstallationId String?
   githubId             String
   name                 String
   fullName             String
   description          String?
-  defaultBranch        String   @default("main")
-  isPrivate            Boolean  @default(false)
-  createdAt            DateTime @default(now())
-  updatedAt            DateTime @updatedAt
+  defaultBranch        String    @default("main")
+  isPrivate            Boolean   @default(false)
+  // Set only after a successful import of the corresponding history.
+  pullRequestsSyncedAt DateTime?
+  workflowRunsSyncedAt DateTime?
+  lastSyncFailedAt     DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
 
   workspace          Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   githubInstallation GitHubInstallation? @relation(fields: [workspaceId, githubInstallationId], references: [workspaceId, id], onDelete: NoAction, onUpdate: NoAction)

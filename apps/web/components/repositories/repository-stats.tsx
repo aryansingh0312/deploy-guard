@@ -24,7 +24,7 @@ export function RepositoryStats({
                 title="Total repositories"
                 value={String(total)}
                 icon={GitBranch}
-                description="Connected repositories"
+                description={`${repositories.filter((repo) => repo.githubInstallation?.status === "ACTIVE").length} connected to GitHub`}
             />
 
             <MetricCard

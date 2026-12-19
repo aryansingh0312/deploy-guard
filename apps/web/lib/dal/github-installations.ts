@@ -13,12 +13,21 @@ export async function getGitHubIntegrationStatus(workspaceId: string): Promise<G
   } catch {
     return { status: "unavailable" };
   }
-  const binding = await prisma.gitHubInstallation.findFirst({
-    where: { workspaceId, status: "ACTIVE", accountType: "USER" },
+  const bindings = await prisma.gitHubInstallation.findMany({
+    where: { workspaceId, accountType: "USER" },
     orderBy: { lastVerifiedAt: "desc" },
-    select: { accountLogin: true, lastVerifiedAt: true },
+    select: { status: true, accountLogin: true, lastVerifiedAt: true },
   });
-  return binding ? { status: "connected", ...binding } : { status: "disconnected" };
+  const active = bindings.find((binding) => binding.status === "ACTIVE");
+  if (active) {
+    return { status: "connected", accountLogin: active.accountLogin, lastVerifiedAt: active.lastVerifiedAt };
+  }
+  const latest = bindings[0];
+  if (!latest) return { status: "disconnected" };
+  return {
+    status: latest.status === "SUSPENDED" ? "suspended" : "revoked",
+    accountLogin: latest.accountLogin,
+  };
 }
 
 // Local eligibility only. GitHub must still authorize each installation token.

@@ -99,9 +99,17 @@ async function CIHistoryContent({
                 description="Monitor workflow executions and pipeline performance across your engineering workspace."
             />
 
-            <WorkflowStats stats={stats} />
-
-            <CIActivityChart data={activity} />
+            {repositories.some((repo) => !repo.workflowRunsSyncedAt) && (
+                <p className="text-sm text-muted-foreground">
+                    CI history is incomplete. Only locally recorded workflow runs are shown.
+                </p>
+            )}
+            {(stats.total > 0 || repositories.every((repo) => repo.workflowRunsSyncedAt)) && (
+                <>
+                    <WorkflowStats stats={stats} />
+                    <CIActivityChart data={activity} />
+                </>
+            )}
 
             <WorkflowFilters
                 key={JSON.stringify(filters)}

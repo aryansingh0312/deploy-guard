@@ -1,7 +1,9 @@
 export interface DashboardStats {
     repositories: number;
-    openPullRequests: number;
-    workflowRuns: number;
+    prIncomplete: boolean;
+    ciIncomplete: boolean;
+    openPullRequests: number | null;
+    workflowRuns: number | null;
     ciSuccessRate: number | null;
 }
 

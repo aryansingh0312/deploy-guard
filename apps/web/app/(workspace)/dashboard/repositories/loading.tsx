@@ -25,7 +25,7 @@ export default function RepositoriesLoading() {
                 {Array.from({ length: 4 }).map((_, index) => (
                     <Skeleton
                         key={index}
-                        className="h-48 rounded-xl"
+                        className="h-72 rounded-xl"
                     />
                 ))}
             </div>

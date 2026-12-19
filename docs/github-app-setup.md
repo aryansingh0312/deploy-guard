@@ -71,6 +71,14 @@ Open Repositories → Connect repository. Select repositories from the current p
 
 Each submission checks the current grant page again and writes up to 25 repositories in one transaction. If access or page ordering changed, refresh and reselect. Existing rows keep their local IDs and history. A repository linked to a different installation cannot be reassigned here. PR and workflow counts reflect only locally stored records until ingestion is implemented.
 
+## Read repository status (J7)
+
+Connection badges use the locally stored installation status. An unlinked repository has no installation. Suspension and revocation retain historical records. Detecting changes on GitHub is a separate step in J8.
+
+Each repository tracks PR and workflow imports independently. Only set `pullRequestsSyncedAt` or `workflowRunsSyncedAt` when the corresponding history import completes successfully, including an empty result. Never infer these dates from metadata updates, installation verification or another repository. A dash means no import date and no stored records. Positive counts without an import date are labeled as local records.
+
+On failure retain prior successful dates and record `lastSyncFailedAt`. The warning persists until both histories have a successful import at or after the failure. Ingestion is planned for milestone K.
+
 ## GitHub references
 
 - [Registration options](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app)

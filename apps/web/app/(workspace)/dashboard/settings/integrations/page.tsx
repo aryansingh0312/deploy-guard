@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { buttonVariants } from "@/components/ui/button";
 import { siGithub } from "simple-icons";
 import { Badge } from "@/components/ui/badge";
 import { ConnectGitHubButton } from "@/components/settings/connect-github-button";
@@ -16,7 +18,17 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
   const canConnect = hasPermission(workspace.role, "repository:connect");
   const integration = await getGitHubIntegrationStatus(workspace.id);
   const failed = (await searchParams).github === "failed";
-  const labels = { connected: "Connected", disconnected: "Not connected", unavailable: "Unavailable" };
+  const labels = {
+    connected: "Connected", disconnected: "Not connected", unavailable: "Unavailable",
+    suspended: "Suspended", revoked: "Revoked",
+  };
+  const availability = {
+    connected: integration.status === "connected" ? "Last verified " + formatDateTime(integration.lastVerifiedAt) : "",
+    suspended: "Review the installation in GitHub settings.",
+    unavailable: "GitHub App installation is unavailable.",
+    disconnected: "GitHub will ask you to install and authorize the app.",
+    revoked: "Install the app again to reconnect.",
+  };
 
   return (
     <section aria-labelledby="github-title" className="overflow-hidden rounded-xl border bg-card">
@@ -33,9 +45,11 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
           <Badge variant="outline">{labels[integration.status]}</Badge>
         </div>
         <p className="max-w-prose text-sm leading-relaxed text-muted-foreground">
-          {integration.status === "connected"
-            ? <>GitHub App linked to <strong>@{integration.accountLogin}</strong>. Repository sync is not enabled yet.</>
-            : "Connect your personal GitHub account and select the repositories this app may access. Use the same account you signed in with."}
+          {integration.status === "connected" && <>GitHub App linked to <strong>@{integration.accountLogin}</strong>. Check sync history on each repository.</>}
+          {integration.status === "suspended" && <>GitHub access for @{integration.accountLogin} is suspended. Existing history is retained.</>}
+          {integration.status === "revoked" && <>GitHub access for @{integration.accountLogin} was revoked. Existing history is retained.</>}
+          {(integration.status === "disconnected" || integration.status === "unavailable") &&
+            "Connect your personal GitHub account using the same account you signed in with."}
         </p>
         {failed && (
           <p role="alert" className="text-sm text-destructive">
@@ -45,14 +59,15 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t bg-muted/10 px-5 py-4 sm:px-6">
         <p id="github-availability" className="text-sm text-muted-foreground">
-          {integration.status === "connected"
-            ? "Last verified " + formatDateTime(integration.lastVerifiedAt)
-            : integration.status === "unavailable"
-              ? "GitHub App installation is unavailable."
-              : "GitHub will ask you to install and authorize the app."}
+          {availability[integration.status]}
           {!canConnect && integration.status !== "connected" && " Only workspace owners and admins can connect repositories."}
         </p>
-        {canConnect && integration.status !== "connected" && (
+        {integration.status === "connected" && (
+          <Link href="/dashboard/repositories" className={buttonVariants({ variant: "outline" })}>
+            View repositories
+          </Link>
+        )}
+        {canConnect && integration.status !== "connected" && integration.status !== "suspended" && (
           <form action={startGitHubInstallation}>
             <ConnectGitHubButton disabled={integration.status === "unavailable"} />
           </form>

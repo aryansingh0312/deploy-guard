@@ -48,6 +48,22 @@ describe("GitHub integration settings", () => {
     const html = await renderSettings("OWNER");
     expect(html).toContain("@octo");
     expect(html).toContain("Last verified");
+    expect(html).toContain("View repositories");
+    expect(html).not.toContain("Connect GitHub");
+  });
+
+  it("shows suspension without inviting a duplicate installation", async () => {
+    vi.mocked(getGitHubIntegrationStatus).mockResolvedValue({ status: "suspended", accountLogin: "octo" });
+    const html = await renderSettings("OWNER");
+    expect(html).toContain("Suspended");
+    expect(html).not.toContain("Connect GitHub");
+  });
+
+  it("offers reconnection after revocation only to permitted roles", async () => {
+    vi.mocked(getGitHubIntegrationStatus).mockResolvedValue({ status: "revoked", accountLogin: "octo" });
+    expect(await renderSettings("OWNER")).toContain("Connect GitHub");
+    const html = await renderSettings("MEMBER");
+    expect(html).toContain("Revoked");
     expect(html).not.toContain("Connect GitHub");
   });
 });
