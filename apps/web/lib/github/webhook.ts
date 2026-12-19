@@ -61,6 +61,20 @@ const workflow = repositoryEvent.extend({
 
 const ping = z.object({ zen: z.string().min(1), hook_id: id.optional(), action: z.never().optional() });
 const deliveryId = z.uuid();
+const lifecycle = z.object({
+  installation: z.object({
+    id, app_id: id, target_type: z.literal("User"),
+    account: z.object({ id, type: z.literal("User") }),
+  }),
+});
+const installationEvent = lifecycle.extend({
+  action: z.enum(["created", "deleted", "suspend", "unsuspend", "new_permissions_accepted"]),
+});
+const grantsEvent = lifecycle.extend({
+  action: z.enum(["added", "removed"]),
+  repositories_added: z.array(z.object({ id })),
+  repositories_removed: z.array(z.object({ id })),
+});
 
 export function parseWebhook(headers: Headers, bytes: Buffer) {
   const delivery = deliveryId.safeParse(headers.get("x-github-delivery"));
@@ -69,6 +83,15 @@ export function parseWebhook(headers: Headers, bytes: Buffer) {
   const body: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   if (event === "ping") {
     return ping.safeParse(body).success ? { event, deliveryId: delivery.data } as const : null;
+  }
+  if (event === "installation" || event === "installation_repositories") {
+    const result = (event === "installation" ? installationEvent : grantsEvent).safeParse(body);
+    if (!result.success || result.data.installation.app_id !== process.env.GITHUB_APP_ID) return null;
+    const { action, installation } = result.data;
+    return {
+      event, action, deliveryId: delivery.data, installationId: installation.id,
+      ownerId: installation.account.id, bodyDigest: createHash("sha256").update(bytes).digest("hex"),
+    } as const;
   }
   if (event !== "pull_request" && event !== "workflow_run") return null;
   const result = (event === "pull_request" ? pull : workflow).safeParse(body);
@@ -85,4 +108,5 @@ export function parseWebhook(headers: Headers, bytes: Buffer) {
   } as const;
 }
 
-export type RepositoryDelivery = Exclude<ReturnType<typeof parseWebhook>, null | { event: "ping" }>;
+export type VerifiedDelivery = Exclude<ReturnType<typeof parseWebhook>, null | { event: "ping" }>;
+export type RepositoryDelivery = Extract<VerifiedDelivery, { repositoryId: string }>;

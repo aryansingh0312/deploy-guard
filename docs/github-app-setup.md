@@ -6,7 +6,7 @@ The existing Auth.js OAuth app signs people in. Create a separate private GitHub
 
 1. Open [New GitHub App](https://github.com/settings/apps/new) under your personal account. Use a unique name such as `deployguard-<your-handle>-dev`. Use your GitHub profile URL as the homepage during development.
 2. Enter the development URLs below. Leave **Request user authorization (OAuth) during installation** unchecked so that GitHub shows the setup URL field. Keep user token expiration enabled. Leave device flow and redirect on update off.
-3. Clear **Active** under Webhook. Leave production subscriptions disabled until K6 processes the recorded deliveries.
+3. Clear **Active** under Webhook during registration. Test the development endpoint and worker described in K6 before enabling live delivery.
 4. Under repository permissions choose **Read-only** for Actions and Pull requests. Keep the required Metadata read permission. Leave Contents, organization and account permissions unset. Revisit Contents only if a later endpoint requires it.
 5. Select **Only on this account** and create the app. Use a separate registration for production.
 
@@ -115,7 +115,7 @@ Execution runs in the initiating request. The job record survives a server inter
 
 ## Verify webhooks (K4)
 
-`POST /api/webhooks/github` verifies deliveries and records authorized repository events. Continue using manual sync for history until K6 processes those records.
+`POST /api/webhooks/github` verifies deliveries and records authorized events. Run an initial manual sync for recent history. Individual events only refresh the affected resource.
 
 For an isolated delivery test, set a dedicated random `GITHUB_WEBHOOK_SECRET` in the ignored server environment and restart Next.js. Use exactly the same secret for the development GitHub App. Keep it separate from OAuth credentials and the app private key. GitHub needs a reachable HTTPS URL to send a live delivery. The automated checks below use temporary credentials and require no public endpoint.
 
@@ -128,7 +128,7 @@ pnpm --filter web exec vitest run --config vitest.integration.config.ts --pool t
 
 DeployGuard limits these JSON requests to 1 MiB. The server checks [GitHub's SHA-256 signature](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries) over the original bytes before decoding JSON. The signature authenticates the body. Delivery and event headers are validated separately against the [event format](https://docs.github.com/en/webhooks/webhook-events-and-payloads).
 
-Signed pings need no installation. Repository events require an active personal installation, matching owner and a repository linked to that installation. The supported pull request actions are opened, reopened, synchronize, closed, edited, ready_for_review and converted_to_draft. Workflow runs support requested, in_progress and completed. Installation lifecycle events are outside this milestone.
+Signed pings need no installation. Repository events require an active personal installation, matching owner and a repository linked to that installation. The supported pull request actions are opened, reopened, synchronize, closed, edited, ready_for_review and converted_to_draft. Workflow runs support requested, in_progress and completed. Installation events use the existing personal binding and configured GitHub App ID.
 
 | HTTP result | Meaning |
 | --- | --- |
@@ -148,7 +148,23 @@ The intake transaction locks the connected repository and checks the active pers
 
 Strictly older snapshots are marked STALE when a newer eligible receipt or imported version exists for the same PR or workflow attempt. A newer receipt can supersede older pending receipts. Equal and undated versions stay pending for reconciliation. Confirmed local revocation cancels pending receipts. Unlinked repositories fail authorization and local repository deletion cascades to receipts.
 
-K6 must recheck installation access and repository ownership before processing pending receipts, fetch current state, and retain conditional history writes. Installation and repository removal notifications are still outside the supported event list.
+## Process deliveries (K6)
+
+Apply migration eleven, regenerate Prisma Client and restart the web process. In a separate terminal at the repository root, run the PostgreSQL worker with the same server environment as the web app.
+
+```powershell
+pnpm --filter web webhooks:worker
+```
+
+Use `pnpm --filter web webhooks:worker --once` to attempt at most one due receipt. The continuous command polls every three seconds while idle. Keep it running under a process supervisor when deployed. The process needs the web package's TypeScript runtime and generated Prisma Client. It stops claiming new work on Ctrl+C.
+
+The worker locks one due row with `FOR UPDATE SKIP LOCKED`. The transaction ends before network requests. Each claim increments the attempt counter and grants five minutes to commit. An expired attempt cannot commit history. Temporary failures retry after five and ten seconds, with provider cooldowns taking precedence. The worker allows three processing attempts. Failed receipts stay visible in PostgreSQL. Redelivery preserves existing state. Use a manual sync to reconcile recent history after a failure.
+
+For a controlled development test, configure the same random webhook secret on both sides, point the development app at a reachable HTTPS endpoint ending in `/api/webhooks/github`, and subscribe to Pull request and Workflow run events. Keep the worker running. Open a PR or run a workflow on an already connected test repository. Check the delivery response and refresh Pull Requests or CI History after processing. HTTP 204 acknowledges intake. A processed receipt and the expected current data confirm the worker completed.
+
+PR and workflow deliveries fetch current details for the exact PR or run attempt with a single-repository token. The worker checks the binding again before saving and commits history and receipt status together. Full-sync timestamps stay unchanged.
+
+Installation creation, deletion, suspension, restoration, permission acceptance and installation repository changes trigger a live verification of an existing binding. New installations still require interactive authorization. Active grants are checked across up to ten pages of 25 repositories each. An incomplete list cannot remove links. A complete list detaches missing repositories and preserves local history. Newly granted repositories require explicit connection. Revocation cancels outstanding work.
 
 ## GitHub references
 

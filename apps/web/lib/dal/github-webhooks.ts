@@ -1,7 +1,7 @@
 import "server-only";
 
 import { prisma } from "@/lib/prisma";
-import type { RepositoryDelivery } from "@/lib/github/webhook";
+import type { RepositoryDelivery, VerifiedDelivery } from "@/lib/github/webhook";
 import type { Prisma } from "@/generated/prisma/client";
 
 async function newerHistory(tx: Prisma.TransactionClient, repositoryId: string, input: RepositoryDelivery) {
@@ -20,8 +20,22 @@ async function newerHistory(tx: Prisma.TransactionClient, repositoryId: string, 
   });
 }
 
-export async function registerWebhookDelivery(input: RepositoryDelivery) {
+export async function registerWebhookDelivery(input: VerifiedDelivery) {
   return prisma.$transaction(async tx => {
+    if (input.repositoryId === undefined) {
+      const { installationId, ownerId, event, action, deliveryId, bodyDigest } = input;
+      // Only an existing personal binding can be refreshed by an event.
+      const [binding] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "GitHubInstallation" WHERE "installationId" = ${installationId}
+          AND "accountId" = ${ownerId} AND "accountType" = 'USER' AND status <> 'REVOKED' FOR SHARE
+      `;
+      if (!binding) return "forbidden";
+      const receipt = { installationId, event, action, deliveryId, bodyDigest, resourceId: installationId };
+      const inserted = await tx.webhookDelivery.createMany({ data: [receipt], skipDuplicates: true });
+      if (inserted.count) return "registered";
+      const match = await tx.webhookDelivery.findUnique({ where: receipt, select: { deliveryId: true } });
+      return match ? "duplicate" : "conflict";
+    }
     // Resolve the local repository from the signed identifiers. Serialize decisions
     // for this repository and prevent a concurrent unlink or installation revocation.
     const [repo] = await tx.$queryRaw<{ id: string }[]>`

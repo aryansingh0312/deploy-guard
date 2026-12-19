@@ -185,6 +185,8 @@ model GitHubInstallation {
   workspace    Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   repositories Repository[]
 
+  deliveries WebhookDelivery[]
+
   // Required by the repository foreign key to enforce workspace isolation.
   @@unique([workspaceId, id])
 }
@@ -229,7 +231,7 @@ enum WebhookDeliveryStatus {
 
 model WebhookDelivery {
   deliveryId      String                @id @db.Uuid
-  repositoryId    String
+  repositoryId    String?
   installationId  String
   event           String
   action          String
@@ -240,10 +242,15 @@ model WebhookDelivery {
   bodyDigest      String                @db.Char(64)
   status          WebhookDeliveryStatus @default(PENDING)
   receivedAt      DateTime              @default(now())
+  attempts        Int                   @default(0)
+  availableAt     DateTime              @default(now())
   updatedAt       DateTime              @updatedAt
 
-  repository Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  repository Repository?        @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  installation GitHubInstallation @relation(fields: [installationId], references: [installationId], onDelete: Cascade)
 
+  @@index([status, availableAt])
+  @@index([installationId, status])
   @@index([repositoryId, status, receivedAt])
   @@index([repositoryId, event, resourceId, runAttempt, githubUpdatedAt], map: "WebhookDelivery_resource_version_idx")
 }

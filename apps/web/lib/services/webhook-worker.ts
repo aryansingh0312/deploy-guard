@@ -1,0 +1,138 @@
+import "server-only";
+
+import { prisma } from "@/lib/prisma";
+import { deliveryAccess, GitHubApiError } from "@/lib/github/client";
+import { readPullRequest, readWorkflowAttempt } from "@/lib/github/history";
+import { saveHistory } from "@/lib/dal/save-history";
+import type { Prisma } from "@/generated/prisma/client";
+
+const maxAttempts = 3;
+
+// Each claim increments a generation number. A crashed worker loses its right
+// to commit when its lease expires, even if another worker has already started.
+async function claim() {
+  return prisma.$transaction(async tx => {
+    const [next] = await tx.$queryRaw<{ deliveryId: string }[]>`
+      SELECT "deliveryId" FROM "WebhookDelivery"
+      WHERE status IN ('PENDING', 'PROCESSING') AND "availableAt" <= CURRENT_TIMESTAMP
+      ORDER BY "availableAt", "receivedAt", "deliveryId"
+      LIMIT 1 FOR UPDATE SKIP LOCKED
+    `;
+    if (!next) return null;
+    return tx.webhookDelivery.update({
+      where: { deliveryId: next.deliveryId },
+      data: { attempts: { increment: 1 }, status: "PROCESSING", availableAt: new Date(Date.now() + 300_000) },
+      select: { deliveryId: true, attempts: true, repositoryId: true, installationId: true,
+        event: true, pullNumber: true, resourceId: true, runAttempt: true, githubUpdatedAt: true },
+    });
+  });
+}
+
+type Job = NonNullable<Awaited<ReturnType<typeof claim>>>;
+
+function lease(job: Job) {
+  return { deliveryId: job.deliveryId, attempts: job.attempts, status: "PROCESSING" as const,
+    availableAt: { gt: new Date() } };
+}
+
+async function finish(tx: Prisma.TransactionClient, job: Job, status: "CANCELLED" | "PROCESSED") {
+  const result = await tx.webhookDelivery.updateMany({ where: lease(job), data: { status } });
+  if (!result.count) throw new Error("Lease expired.");
+}
+
+function retry() {
+  return new GitHubApiError("Provider state changed during processing.", undefined, undefined, true);
+}
+
+async function processDelivery(job: Job) {
+  const access = await deliveryAccess(job.deliveryId, job.attempts);
+  if (!access) {
+    await prisma.$transaction(tx => finish(tx, job, "CANCELLED"));
+    return;
+  }
+  const { binding } = access;
+  const { workspaceId, installationId } = binding;
+  if (access.kind === "repository") {
+    const repositoryId = job.repositoryId;
+    if (!repositoryId) throw new Error("Missing repository.");
+    const pull = job.event === "pull_request" && job.pullNumber
+      ? await readPullRequest(access.reader.read, job.pullNumber, job.resourceId) : null;
+    const run = job.event === "workflow_run" && job.runAttempt
+      ? await readWorkflowAttempt(access.reader.read, job.resourceId, job.runAttempt) : null;
+    const snapshot = pull ?? run;
+    if (!snapshot) throw new Error("Unsupported resource.");
+    if (job.githubUpdatedAt && (!snapshot.githubUpdatedAt || snapshot.githubUpdatedAt < job.githubUpdatedAt)) {
+      throw retry();
+    }
+    await prisma.$transaction(async tx => {
+      const active = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "GitHubInstallation" WHERE id = ${binding.id}
+          AND "workspaceId" = ${workspaceId} AND status = 'ACTIVE' FOR SHARE
+      `;
+      if (!active.length) return finish(tx, job, "CANCELLED");
+      const current = await tx.repository.updateMany({
+        where: { id: repositoryId, workspaceId, githubId: access.githubId, githubInstallationId: binding.id,
+          updatedAt: access.updatedAt,
+          githubInstallation: { status: "ACTIVE", installationId, accountId: binding.accountId } },
+        data: access.reader.metadata,
+      });
+      if (!current.count) throw retry();
+      await saveHistory(tx, repositoryId, pull ? [pull] : [], run ? [run] : []);
+      await finish(tx, job, "PROCESSED");
+    });
+    return;
+  }
+
+  await prisma.$transaction(async tx => {
+    const status = access.kind === "inactive" ? access.status : "ACTIVE";
+    const result = await tx.gitHubInstallation.updateMany({
+      where: { id: binding.id, workspaceId, installationId, updatedAt: binding.updatedAt, status: binding.status },
+      data: { status, lastVerifiedAt: new Date() },
+    });
+    if (!result.count) throw retry();
+    if (access.kind === "grants") {
+      // Preserve local history and never auto-connect newly granted repositories.
+      const removed = await tx.repository.findMany({
+        where: { workspaceId, githubInstallationId: binding.id, githubId: { notIn: [...access.ids] } },
+        select: { id: true },
+      });
+      const ids = removed.map(row => row.id);
+      if (ids.length) {
+        await tx.repository.updateMany({
+          where: { workspaceId, githubInstallationId: binding.id, id: { in: ids } },
+          data: { githubInstallationId: null },
+        });
+        await tx.webhookDelivery.updateMany({
+          where: { installationId, repositoryId: { in: ids }, status: { in: ["PENDING", "PROCESSING"] } },
+          data: { status: "CANCELLED" },
+        });
+      }
+    } else if (status === "REVOKED") {
+      await tx.webhookDelivery.updateMany({
+        where: { installationId, deliveryId: { not: job.deliveryId }, status: { in: ["PENDING", "PROCESSING"] } },
+        data: { status: "CANCELLED" },
+      });
+    }
+    await finish(tx, job, job.repositoryId ? "CANCELLED" : "PROCESSED");
+  });
+}
+
+export async function processNextWebhook() {
+  const job = await claim();
+  if (!job) return false;
+  try {
+    if (job.attempts > maxAttempts) throw new Error("Retry limit reached.");
+    await processDelivery(job);
+  } catch (error) {
+    const api = error instanceof GitHubApiError ? error : null;
+    const retryable = !api || api.transient || api.retryAfterSeconds || api.status === 404;
+    const pending = retryable && job.attempts < maxAttempts;
+    const seconds = api?.retryAfterSeconds ?? 5 * 2 ** (job.attempts - 1);
+    await prisma.webhookDelivery.updateMany({
+      where: lease(job),
+      data: { status: pending ? "PENDING" : "FAILED",
+        ...(pending && { availableAt: new Date(Date.now() + 1000 * seconds) }) },
+    });
+  }
+  return true;
+}

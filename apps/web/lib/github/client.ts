@@ -214,11 +214,15 @@ export async function createInstallationToken(workspaceId: string, bindingId: st
     throw new GitHubApiError("Active GitHub installation unavailable.");
   }
 
+  return mintToken(installation.installationId, metadataOnly, repositoryId);
+}
+
+async function mintToken(installationId: string, metadataOnly: boolean, repositoryId?: number) {
   const result = z.object({
     token: z.string().regex(/^\S+$/),
     expires_at: z.iso.datetime({ offset: true }),
   }).safeParse(await request(getGitHubAppConfig(),
-    `/app/installations/${installation.installationId}/access_tokens`, metadataOnly, repositoryId));
+    `/app/installations/${installationId}/access_tokens`, metadataOnly, repositoryId));
   if (!result.success || Date.parse(result.data.expires_at) <= Date.now()) {
     throw new GitHubApiError("Invalid or expired GitHub installation token.");
   }
@@ -231,6 +235,11 @@ export async function getRepositoryReader(workspaceId: string, bindingId: string
   retryRead: (load: () => Promise<unknown>) => Promise<unknown>) {
   const id = z.int().positive().parse(Number(githubId));
   const { token } = await createInstallationToken(workspaceId, bindingId, false, id);
+  return repositoryReader(token, githubId, ownerId, retryRead);
+}
+
+async function repositoryReader(token: string, githubId: string, ownerId: string,
+  retryRead: (load: () => Promise<unknown>) => Promise<unknown>) {
   const headers = {
     Accept: "application/vnd.github+json",
     Authorization: "Bearer " + token,
@@ -269,6 +278,10 @@ const repositoryPage = z.object({
 export async function listInstallationRepositories(workspaceId: string, bindingId: string, page: number) {
   if (!Number.isSafeInteger(page) || page < 1) throw new GitHubApiError("Invalid repository page.");
   const { token } = await createInstallationToken(workspaceId, bindingId, true);
+  return repositoryPageForToken(token, page);
+}
+
+async function repositoryPageForToken(token: string, page: number) {
   const url = new URL("https://api.github.com/installation/repositories");
   url.searchParams.set("per_page", String(repositoryPageSize));
   url.searchParams.set("page", String(page));
@@ -293,4 +306,61 @@ export async function listInstallationRepositories(workspaceId: string, bindingI
       isPrivate: repo.private,
     })),
   };
+}
+
+// Worker authorization comes from a leased, verified receipt, never a browser-supplied ID.
+export async function deliveryAccess(deliveryId: string, attempts: number) {
+  const { prisma } = await import("@/lib/prisma");
+  const job = await prisma.webhookDelivery.findUnique({
+    where: { deliveryId, attempts, status: "PROCESSING", availableAt: { gt: new Date() } },
+    select: {
+      event: true, repositoryId: true,
+      repository: { select: { githubId: true, workspaceId: true, githubInstallationId: true, updatedAt: true } },
+      installation: { select: { id: true, workspaceId: true, accountId: true, accountType: true,
+        installationId: true, status: true, updatedAt: true } },
+    },
+  });
+  if (!job) return null;
+  const { installation: binding, repository } = job;
+  if (binding.accountType !== "USER" || binding.status === "REVOKED") return null;
+  const lifecycle = job.event === "installation" || job.event === "installation_repositories";
+  if (lifecycle) {
+    if (job.repositoryId !== null) return null;
+  } else {
+    if (job.event !== "pull_request" && job.event !== "workflow_run") return null;
+    if (!repository || repository.workspaceId !== binding.workspaceId ||
+        repository.githubInstallationId !== binding.id || binding.status !== "ACTIVE") return null;
+  }
+  const status = await checkInstallationAccess(binding);
+  if (status !== "ACTIVE") return { kind: "inactive", binding, status } as const;
+
+  const valid = await prisma.webhookDelivery.findUnique({
+    where: { deliveryId, attempts, status: "PROCESSING", availableAt: { gt: new Date() },
+      installation: { id: binding.id, updatedAt: binding.updatedAt },
+      ...(repository && { repository: { githubInstallationId: binding.id, githubId: repository.githubId } }) },
+    select: { deliveryId: true },
+  });
+  if (!valid) throw new GitHubApiError("Delivery access changed.", undefined, undefined, true);
+  if (repository) {
+    const { token } = await mintToken(binding.installationId, false, z.int().positive().parse(Number(repository.githubId)));
+    const reader = await repositoryReader(token, repository.githubId, binding.accountId, load => load());
+    return { kind: "repository", binding, reader, githubId: repository.githubId, updatedAt: repository.updatedAt } as const;
+  }
+
+  // Only a complete, consistent list can justify unlinking a repository.
+  const { token } = await mintToken(binding.installationId, true);
+  const ids = new Set<string>();
+  let total: number | undefined;
+  for (let page = 1; page <= 10; page++) {
+    const result = await repositoryPageForToken(token, page);
+    total ??= result.total;
+    if (total !== result.total || result.repositories.some(r => r.ownerId !== binding.accountId)) break;
+    for (const repo of result.repositories) {
+      if (ids.has(repo.githubId)) throw new GitHubApiError("Inconsistent repository grants.");
+      ids.add(repo.githubId);
+    }
+    if (ids.size === total) return { kind: "grants", binding, ids: [...ids] } as const;
+    if (result.repositories.length < repositoryPageSize) break;
+  }
+  throw new GitHubApiError("Incomplete repository grants.");
 }

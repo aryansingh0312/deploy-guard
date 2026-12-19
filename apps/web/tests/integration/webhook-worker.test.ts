@@ -1,0 +1,215 @@
+import { createHmac, generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { POST } from "@/app/api/webhooks/github/route";
+import { prisma } from "@/lib/prisma";
+import { getGitHubAppConfig } from "@/lib/github/config";
+import { processNextWebhook } from "@/lib/services/webhook-worker";
+import { createWorkspaceFixture } from "../helpers/fixtures";
+
+vi.mock("@/lib/github/config", () => ({ getGitHubAppConfig: vi.fn() }));
+const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const secret = randomBytes(32).toString("hex");
+const http = vi.fn<typeof fetch>();
+const active = { id: 101, app_id: 123, target_type: "User", suspended_at: null,
+  account: { id: 42, login: "dev", type: "User" } };
+const repo = { id: 501, owner: { id: 42 }, name: "demo", full_name: "dev/demo",
+  private: true, default_branch: "main", description: null };
+const created_at = "2026-01-01T00:00:00Z";
+const pr = { id: 22, number: 7, title: "Verified title", state: "open", merged: false, user: null,
+  head: { ref: "feature", sha: "123" }, base: { ref: "main", sha: "456", repo: { id: 501 } },
+  created_at, updated_at: created_at, additions: 2, deletions: 1, changed_files: 1 };
+const run = { id: 44, run_attempt: 2, status: "completed", conclusion: "success",
+  name: "CI", head_sha: "123", head_branch: null, created_at, updated_at: created_at, repository: { id: 501 } };
+const pullEvent = { action: "opened", number: 7, pull_request: { ...pr, title: "Payload title" }, repository: repo };
+const removed = { action: "removed", repositories_removed: [repo], repositories_added: [] };
+
+beforeEach(async () => {
+  vi.stubGlobal("fetch", http.mockReset());
+  vi.stubEnv("GITHUB_WEBHOOK_SECRET", secret);
+  vi.stubEnv("GITHUB_APP_ID", "123");
+  vi.mocked(getGitHubAppConfig).mockReturnValue({
+    privateKey, appId: "123", clientId: "fixture", slug: "fixture", clientSecret: "unused",
+  });
+  const { workspace, repository } = await createWorkspaceFixture("worker");
+  const binding = await prisma.gitHubInstallation.create({ data: {
+    workspaceId: workspace.id, installationId: "101", accountId: "42", accountLogin: "dev",
+    accountType: "USER", lastVerifiedAt: new Date(), status: "ACTIVE",
+  } });
+  await prisma.repository.update({ where: { id: repository.id }, data: { githubId: "501", githubInstallationId: binding.id } });
+});
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+
+async function send(event = "pull_request", fields: object = pullEvent, status = 204) {
+  const deliveryId = randomUUID();
+  const body = JSON.stringify({ installation: active, ...fields });
+  const response = await POST(new Request("http://localhost/api/webhooks/github", {
+    method: "POST", body, headers: {
+      "content-type": "application/json", "x-github-event": event, "x-github-delivery": deliveryId,
+      "x-hub-signature-256": "sha256=" + createHmac("sha256", secret).update(body).digest("hex"),
+    },
+  }));
+  expect(response.status).toBe(status);
+  return { deliveryId };
+}
+
+function respond(...items: unknown[]) {
+  for (const item of items) http.mockResolvedValueOnce(item instanceof Response ? item : Response.json(item));
+}
+function grant(repositories = [repo], total_count = repositories.length) {
+  respond(active, { token: "temporary", expires_at: new Date(Date.now() + 3600000).toISOString() },
+    { total_count, repositories });
+}
+
+it("claims once across workers, fetches the exact PR and leaves coverage dates alone", async () => {
+  const where = await send();
+  grant();
+  respond(pr);
+  const claims = await Promise.all([processNextWebhook(), processNextWebhook()]);
+  expect(claims.sort()).toEqual([false, true]);
+  expect(http).toHaveBeenCalledTimes(4);
+  expect(http.mock.calls[3][0]).toBe("https://api.github.com/repos/dev/demo/pulls/7");
+  expect(JSON.parse(String(http.mock.calls[1][1]?.body)).repository_ids).toEqual([501]);
+  expect(await prisma.pullRequest.findMany()).toMatchObject([{ title: "Verified title" }]);
+  expect(await prisma.webhookDelivery.findUnique({ where })).toMatchObject({ status: "PROCESSED", attempts: 1 });
+  expect(await prisma.repository.findFirst()).toMatchObject({ pullRequestsSyncedAt: null, workflowRunsSyncedAt: null });
+});
+
+it("loads a specific run attempt", async () => {
+  await send("workflow_run", { action: "completed", workflow_run: run, repository: repo });
+  grant();
+  respond(run);
+  await processNextWebhook();
+  expect(http.mock.calls[3][0]).toBe("https://api.github.com/repos/dev/demo/actions/runs/44/attempts/2");
+  expect(await prisma.workflowRun.findMany()).toMatchObject([{ attempt: 2, conclusion: "SUCCESS" }]);
+});
+
+it("reconciles removal and cancels outstanding work without deleting history", async () => {
+  await send("installation_repositories", removed);
+  const where = await send();
+  await prisma.webhookDelivery.update({ where, data: { availableAt: new Date(Date.now() + 60000) } });
+  grant([]);
+  await processNextWebhook();
+  expect((await prisma.repository.findFirstOrThrow()).githubInstallationId).toBeNull();
+  expect(await prisma.webhookDelivery.findUnique({ where })).toMatchObject({ status: "CANCELLED" });
+});
+
+it("retains grants when a delayed removal is contradicted by GitHub", async () => {
+  await send("installation_repositories", removed);
+  grant();
+  await processNextWebhook();
+  expect((await prisma.repository.findFirstOrThrow()).githubInstallationId).not.toBeNull();
+  expect((await prisma.webhookDelivery.findFirstOrThrow()).status).toBe("PROCESSED");
+});
+
+it("never unlinks on an incomplete grant page", async () => {
+  await send("installation_repositories", removed);
+  grant([], 1);
+  await processNextWebhook();
+  expect((await prisma.repository.findFirstOrThrow()).githubInstallationId).not.toBeNull();
+  expect((await prisma.webhookDelivery.findFirstOrThrow()).status).toBe("FAILED");
+});
+
+it("verifies suspension, recovery and confirmed deletion against the provider", async () => {
+  await send("installation", { action: "suspend" });
+  respond({ ...active, suspended_at: created_at });
+  await processNextWebhook();
+  expect((await prisma.gitHubInstallation.findFirstOrThrow()).status).toBe("SUSPENDED");
+  await send("installation", { action: "unsuspend" });
+  grant();
+  await processNextWebhook();
+  expect((await prisma.gitHubInstallation.findFirstOrThrow()).status).toBe("ACTIVE");
+  await send("installation", { action: "deleted" });
+  respond(new Response(null, { status: 404 }), { id: 123, slug: "fixture" }, []);
+  await processNextWebhook();
+  expect((await prisma.gitHubInstallation.findFirstOrThrow()).status).toBe("REVOKED");
+});
+
+it("denies other apps and unbound installations", async () => {
+  await send("installation", { action: "deleted", installation: { ...active, app_id: 888 } }, 400);
+  await send("installation", { action: "deleted", installation: { ...active, id: 999 } }, 403);
+  expect(await processNextWebhook()).toBe(false);
+});
+
+it("cancels an unlinked receipt without calling GitHub", async () => {
+  await send();
+  await prisma.repository.updateMany({ data: { githubInstallationId: null } });
+  await processNextWebhook();
+  expect(http).not.toHaveBeenCalled();
+  expect((await prisma.webhookDelivery.findFirstOrThrow()).status).toBe("CANCELLED");
+});
+
+it("rejects a changed identity and never saves the response", async () => {
+  await send();
+  grant();
+  respond({ ...pr, id: 77 });
+  await processNextWebhook();
+  expect((await prisma.webhookDelivery.findFirstOrThrow()).status).toBe("FAILED");
+  expect(await prisma.pullRequest.count()).toBe(0);
+});
+
+it("defers a rate-limited receipt, reclaims a crashed lease and stops after three tries", async () => {
+  const where = await send();
+  respond(new Response(null, { status: 429, headers: { "retry-after": "120" } }));
+  const start = Date.now();
+  await processNextWebhook();
+  const receipt = await prisma.webhookDelivery.findUniqueOrThrow({ where });
+  expect(receipt.availableAt.getTime()).toBeGreaterThanOrEqual(start + 120000);
+  expect(await processNextWebhook()).toBe(false);
+  for (let attempt = 2; attempt <= 3; attempt++) {
+    await prisma.webhookDelivery.update({ where, data: { status: "PROCESSING", availableAt: new Date(0) } });
+    respond(new Response(null, { status: 503 }));
+    await processNextWebhook();
+  }
+  expect(await prisma.webhookDelivery.findUnique({ where })).toMatchObject({ status: "FAILED", attempts: 3 });
+});
+
+it("rolls back writes when a lease expires during the fetch", async () => {
+  const where = await send();
+  grant();
+  http.mockImplementationOnce(async () => {
+    await prisma.webhookDelivery.update({ where, data: { availableAt: new Date(0) } });
+    return Response.json(pr);
+  });
+  await processNextWebhook();
+  expect(await prisma.pullRequest.count()).toBe(0);
+  grant();
+  respond(pr);
+  await processNextWebhook();
+  expect(await prisma.webhookDelivery.findUnique({ where })).toMatchObject({ attempts: 2, status: "PROCESSED" });
+});
+
+it("defers lagging provider data and succeeds when GitHub catches up", async () => {
+  const updated_at = "2026-01-01T00:01:00Z";
+  const where = await send("pull_request", { ...pullEvent, pull_request: { ...pr, updated_at } });
+  grant();
+  respond(pr);
+  await processNextWebhook();
+  expect((await prisma.webhookDelivery.findUniqueOrThrow({ where })).status).toBe("PENDING");
+  expect(await prisma.pullRequest.count()).toBe(0);
+  await prisma.webhookDelivery.update({ where, data: { availableAt: new Date(0) } });
+  grant();
+  respond({ ...pr, updated_at });
+  await processNextWebhook();
+  expect((await prisma.pullRequest.findFirstOrThrow()).githubUpdatedAt).toEqual(new Date(updated_at));
+});
+
+it("rejects a receipt whose repository belongs to another workspace", async () => {
+  const where = await send();
+  const other = await createWorkspaceFixture("foreign");
+  await prisma.webhookDelivery.update({ where, data: { repositoryId: other.repository.id } });
+  await processNextWebhook();
+  expect(http).not.toHaveBeenCalled();
+  expect((await prisma.webhookDelivery.findUniqueOrThrow({ where })).status).toBe("CANCELLED");
+});
+
+it("checks the binding again after the last network call", async () => {
+  const where = await send();
+  grant();
+  http.mockImplementationOnce(async () => {
+    await prisma.gitHubInstallation.updateMany({ data: { status: "REVOKED" } });
+    return Response.json(pr);
+  });
+  await processNextWebhook();
+  expect(await prisma.pullRequest.count()).toBe(0);
+  expect((await prisma.webhookDelivery.findUniqueOrThrow({ where })).status).toBe("CANCELLED");
+});

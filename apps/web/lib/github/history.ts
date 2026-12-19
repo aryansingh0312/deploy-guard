@@ -29,6 +29,18 @@ const detail = summary.extend({
   additions: z.int().nonnegative(), deletions: z.int().nonnegative(), changed_files: z.int().nonnegative(),
 });
 
+export async function readPullRequest(read: Read, number: number, githubId: string) {
+  const pr = detail.parse(await read("/pulls/" + number));
+  if (String(pr.id) !== githubId || pr.number !== number) throw new GitHubApiError("Pull request changed.");
+  const state: PullRequestState = pr.merged ? "MERGED" : pr.state === "open" ? "OPEN" : "CLOSED";
+  return {
+    githubId, number, title: pr.title, state,
+    authorLogin: pr.user?.login ?? null, headBranch: pr.head.ref, baseBranch: pr.base.ref,
+    headSha: pr.head.sha, additions: pr.additions, deletions: pr.deletions,
+    changedFiles: pr.changed_files, openedAt: pr.created_at, githubUpdatedAt: pr.updated_at,
+  };
+}
+
 export async function readPullRequests(read: Read) {
   const rows = [];
   // List responses omit change counts. Fetch details sequentially to bound API pressure.
@@ -36,42 +48,38 @@ export async function readPullRequests(read: Read) {
     const items = z.array(summary).max(10).parse(await read(
       "/pulls?state=all&sort=updated&direction=desc&per_page=10&page=" + page));
     for (const item of items) {
-      const pr = detail.parse(await read("/pulls/" + item.number));
-      if (pr.id !== item.id || pr.number !== item.number) throw new GitHubApiError("Pull request changed.");
-      const state: PullRequestState = pr.merged ? "MERGED" : pr.state === "open" ? "OPEN" : "CLOSED";
-      rows.push({
-        githubId: String(pr.id), number: pr.number, title: pr.title, state,
-        authorLogin: pr.user?.login ?? null, headBranch: pr.head.ref, baseBranch: pr.base.ref,
-        headSha: pr.head.sha, additions: pr.additions, deletions: pr.deletions,
-        changedFiles: pr.changed_files, openedAt: pr.created_at, githubUpdatedAt: pr.updated_at,
-      });
+      rows.push(await readPullRequest(read, item.number, String(item.id)));
     }
     if (items.length < 10) break;
   }
   return rows;
 }
 
-const runs = z.object({
-  workflow_runs: z.array(z.object({
-    id, run_attempt: id, name: z.string().nullable(), status: z.string(),
-    conclusion: z.string().nullable(), head_sha: z.string().min(1), head_branch: z.string().nullable(),
-    created_at: timestamp, updated_at: providerVersion, run_started_at: timestamp.nullable().optional(),
-  })).max(50),
-});
+const runSchema = z.object({
+  id, run_attempt: id, name: z.string().nullable(), status: z.string(),
+  conclusion: z.string().nullable(), head_sha: z.string().min(1), head_branch: z.string().nullable(),
+  created_at: timestamp, updated_at: providerVersion, run_started_at: timestamp.nullable().optional(),
+}).transform(run => ({
+  githubRunId: String(run.id), attempt: run.run_attempt, workflowName: run.name ?? "Unnamed workflow",
+  ...normalizeWorkflow(run.status, run.conclusion), githubUpdatedAt: run.updated_at,
+  headSha: run.head_sha, branch: run.head_branch, createdAt: run.created_at,
+  // GitHub's updated_at can change after completion. Leave completion unknown.
+  startedAt: run.run_started_at ?? null,
+}));
+const runs = z.object({ workflow_runs: z.array(runSchema).max(50) });
+
+export async function readWorkflowAttempt(read: Read, githubId: string, attempt: number) {
+  if (!/^[1-9]\d*$/.test(githubId)) throw new GitHubApiError("Invalid workflow ID.");
+  const run = runSchema.parse(await read("/actions/runs/" + githubId + "/attempts/" + attempt));
+  if (run.githubRunId !== githubId || run.attempt !== attempt) throw new GitHubApiError("Workflow attempt changed.");
+  return run;
+}
 
 export async function readWorkflowRuns(read: Read) {
   const rows = [];
   for (let page = 1; page <= 2; page++) {
     const { workflow_runs } = runs.parse(await read("/actions/runs?per_page=50&page=" + page));
-    for (const run of workflow_runs) {
-      rows.push({
-        githubRunId: String(run.id), attempt: run.run_attempt, workflowName: run.name ?? "Unnamed workflow",
-        ...normalizeWorkflow(run.status, run.conclusion), githubUpdatedAt: run.updated_at,
-        headSha: run.head_sha, branch: run.head_branch, createdAt: run.created_at,
-        // GitHub's updated_at can change after completion. Leave completion unknown.
-        startedAt: run.run_started_at ?? null,
-      });
-    }
+    rows.push(...workflow_runs);
     if (workflow_runs.length < 50) break;
   }
   return rows;
