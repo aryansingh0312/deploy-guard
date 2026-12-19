@@ -3,7 +3,7 @@ import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
 import { siGithub } from "simple-icons";
 import { Badge } from "@/components/ui/badge";
-import { ConnectGitHubButton } from "@/components/settings/connect-github-button";
+import { CheckGitHubAccess, ConnectGitHubButton } from "@/components/settings/connect-github-button";
 import { startGitHubInstallation } from "@/actions/github";
 import { getGitHubIntegrationStatus } from "@/lib/dal/github-installations";
 import { formatDateTime } from "@/lib/formatters";
@@ -62,6 +62,9 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
           {availability[integration.status]}
           {!canConnect && integration.status !== "connected" && " Only workspace owners and admins can connect repositories."}
         </p>
+        {canConnect && (integration.status === "connected" || integration.status === "suspended") && (
+          <CheckGitHubAccess />
+        )}
         {integration.status === "connected" && (
           <Link href="/dashboard/repositories" className={buttonVariants({ variant: "outline" })}>
             View repositories

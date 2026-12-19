@@ -20,7 +20,15 @@ const repo = {
   private: true, default_branch: "trunk", description: null, ignored: "private-extra",
 };
 
+function activeInstallation() {
+  return Response.json({
+    id: 101, app_id: 123, target_type: "User", suspended_at: null,
+    account: { id: 42, login: "dev", type: "User" },
+  });
+}
+
 function respond(repositories: unknown[] = [repo], total = repositories.length) {
+  http.mockResolvedValueOnce(activeInstallation());
   http.mockResolvedValueOnce(Response.json({
     token: "temporary", expires_at: new Date(Date.now() + 3600000).toISOString(),
   })).mockResolvedValueOnce(Response.json({ repositories, total_count: total }));
@@ -63,8 +71,8 @@ describe("repository connection", () => {
         isPrivate: true, availability: "available",
       }],
     });
-    expect(JSON.parse(String(http.mock.calls[0][1]?.body))).toEqual({ permissions: { metadata: "read" } });
-    const [url, init] = http.mock.calls[1];
+    expect(JSON.parse(String(http.mock.calls[1][1]?.body))).toEqual({ permissions: { metadata: "read" } });
+    const [url, init] = http.mock.calls[2];
     expect(url).toBe("https://api.github.com/installation/repositories?per_page=25&page=2");
     expect(init).toMatchObject({ cache: "no-store", redirect: "error" });
     expect(new Headers(init?.headers).get("authorization")).toBe("Bearer temporary");
@@ -102,7 +110,9 @@ describe("repository connection", () => {
 
   it("does not duplicate rows on concurrent retries", async () => {
     const { workspaceId, binding } = await setup();
-    http.mockImplementation(async (url) => String(url).endsWith("access_tokens")
+    http.mockImplementation(async (url) => String(url).endsWith("/installations/101")
+      ? activeInstallation()
+      : String(url).endsWith("access_tokens")
       ? Response.json({ token: "fixture", expires_at: "2099-01-01T00:00:00Z" })
       : Response.json({ repositories: [repo], total_count: 1 }));
     const save = () => connectRepositories(workspaceId, form(binding.id, "501"));
@@ -147,6 +157,7 @@ describe("repository connection", () => {
 
   it.each(["membership", "installation"])("rechecks %s after fetching GitHub grants", async (change) => {
     const { workspaceId, binding } = await setup();
+    http.mockResolvedValueOnce(activeInstallation());
     http.mockResolvedValueOnce(Response.json({ token: "fixture", expires_at: "2099-01-01T00:00:00Z" }))
       .mockImplementationOnce(async () => {
         if (change === "membership") {

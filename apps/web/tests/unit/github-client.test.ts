@@ -12,6 +12,10 @@ const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 20
 const http = vi.fn<typeof fetch>();
 const app = { id: 123, slug: "fixture" };
 const binding = { installationId: "789", accountId: "456", accountLogin: "example" };
+const active = {
+  id: 789, app_id: 123, target_type: "User", suspended_at: null,
+  account: { id: 456, login: "example", type: "User" },
+};
 
 beforeEach(() => {
   vi.stubGlobal("fetch", http);
@@ -56,12 +60,13 @@ describe("GitHub App requests", () => {
 
   it("uses only the authorized binding for a read-only token", async () => {
     const expiry = new Date(Date.now() + 3600000);
-    http.mockResolvedValueOnce(Response.json({ token: "fixture", expires_at: expiry.toISOString() }));
+    http.mockResolvedValueOnce(Response.json(active))
+      .mockResolvedValueOnce(Response.json({ token: "fixture", expires_at: expiry.toISOString() }));
     expect(await createInstallationToken("workspace", "local")).toEqual({
       token: "fixture", expiresAt: expiry,
     });
     expect(getActiveInstallation).toHaveBeenCalledWith("workspace", "local");
-    const [url, options] = http.mock.calls[0];
+    const [url, options] = http.mock.calls[1];
     expect(url).toBe("https://api.github.com/app/installations/789/access_tokens");
     expect(options?.method).toBe("POST");
     expect(JSON.parse(String(options?.body))).toEqual({
@@ -84,7 +89,7 @@ describe("GitHub App requests", () => {
 
   it.each([{}, { token: "sensitive", expires_at: "2000-01-01T00:00:00Z" }])(
     "rejects malformed and expired tokens", async (response) => {
-      http.mockResolvedValueOnce(Response.json(response));
+      http.mockResolvedValueOnce(Response.json(active)).mockResolvedValueOnce(Response.json(response));
       await expect(createInstallationToken("a", "b")).rejects.toThrow("Invalid or expired");
     });
 

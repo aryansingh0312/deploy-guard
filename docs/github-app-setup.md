@@ -63,7 +63,7 @@ The [GitHub installation URL](https://docs.github.com/en/apps/sharing-github-app
 
 The setup callback rotates the digest atomically and stores a candidate installation ID plus a temporary PKCE verifier. The second callback consumes this row before exchanging the code. The user access token is used in memory for GitHub identity and accessible installations. The search is limited to ten pages of 100 entries. The app, installation and personal owner IDs must match. Organization and suspended installations are rejected.
 
-Before binding, the transaction rechecks the session, membership, linked identity and workspace ownership. Active bindings may be verified again in place. A conflicting workspace cannot claim an existing installation. Settings shows the last locally verified binding. Revocation events and continuous status refresh are pending J8.
+Before binding, the transaction rechecks the session, membership, linked identity and workspace ownership. Active bindings may be verified again in place. A conflicting workspace cannot claim an existing installation.
 
 ## Connect repositories (J6)
 
@@ -73,11 +73,19 @@ Each submission checks the current grant page again and writes up to 25 reposito
 
 ## Read repository status (J7)
 
-Connection badges use the locally stored installation status. An unlinked repository has no installation. Suspension and revocation retain historical records. Detecting changes on GitHub is a separate step in J8.
+Connection badges use the locally stored installation status. An unlinked repository has no installation. Suspension and revocation retain historical records.
 
 Each repository tracks PR and workflow imports independently. Only set `pullRequestsSyncedAt` or `workflowRunsSyncedAt` when the corresponding history import completes successfully, including an empty result. Never infer these dates from metadata updates, installation verification or another repository. A dash means no import date and no stored records. Positive counts without an import date are labeled as local records.
 
 On failure retain prior successful dates and record `lastSyncFailedAt`. The warning persists until both histories have a successful import at or after the failure. Ingestion is planned for milestone K.
+
+## Verify installation access (J8)
+
+Owners and admins can use **Settings → Integrations → Check GitHub access** to refresh an active or suspended personal installation. A confirmed suspension blocks new installation tokens. After GitHub restores access, check again to resume. A revoked binding stays revoked. Reinstalling creates a separate binding and existing repositories do not automatically transfer.
+
+Before issuing a token, the server checks the [authenticated app installation](https://docs.github.com/en/rest/apps/apps#get-an-installation-for-the-authenticated-app) and compares the app, account and installation IDs. This check blocks requests on failure. Use the settings action to persist the latest result. Webhook updates are planned for K.
+
+On a 404 the server verifies the configured app identity and checks the app installation list for absence. If the response is inconclusive, including when ten full pages are exhausted, the stored status stays unchanged. Timeouts, rate limits, unexpected responses and credential errors also preserve the previous status. Refreshing access never deletes repository or CI history.
 
 ## GitHub references
 

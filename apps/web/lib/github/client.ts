@@ -44,13 +44,11 @@ function responseError(response: Response) {
   return new GitHubApiError("GitHub request failed (HTTP " + status + ").", status);
 }
 
-// Only these two fixed GitHub endpoints may receive an app JWT.
-async function request(config: Config, installationId?: string, metadataOnly = false): Promise<unknown> {
-  const tokenRequest = installationId !== undefined;
-  const url = tokenRequest
-    ? "https://api.github.com/app/installations/" + installationId + "/access_tokens"
-    : "https://api.github.com/app";
-  return fetchJson(url, {
+type AppPath = "/app" | `/app/installations/${string}` | `/app/installations?per_page=100&page=${number}`;
+
+async function request(config: Config, path: AppPath, metadataOnly = false): Promise<unknown> {
+  const tokenRequest = path.endsWith("/access_tokens");
+  return fetchJson("https://api.github.com" + path, {
     method: tokenRequest ? "POST" : "GET",
     headers: {
       Accept: "application/vnd.github+json",
@@ -150,11 +148,51 @@ export async function verifyGitHubApp() {
   const result = z.object({
     id: z.int().positive(),
     slug: z.string().min(1),
-  }).safeParse(await request(config));
+  }).safeParse(await request(config, "/app"));
   if (!result.success) throw new GitHubApiError("Invalid GitHub App response.");
   if (String(result.data.id) !== config.appId || result.data.slug !== config.slug) {
     throw new GitHubApiError("GitHub App identity differs from the configured ID or slug.");
   }
+}
+
+const statusSchema = installationSchema.extend({
+  suspended_at: z.iso.datetime({ offset: true }).nullable(),
+});
+
+// A missing resource can also mean incorrect credentials. Require a verified app
+// and a complete, consistent list before treating absence as revocation.
+async function confirmRemoval(config: Config, installationId: string) {
+  await verifyGitHubApp();
+  const schema = z.array(z.object({ id: gitHubId, app_id: gitHubId })).max(100);
+  for (let page = 1; page <= 10; page++) {
+    const result = schema.safeParse(await request(config, `/app/installations?per_page=100&page=${page}`));
+    if (!result.success || result.data.some((item) =>
+      item.id === installationId || item.app_id !== config.appId
+    )) break;
+    if (result.data.length < 100) return;
+  }
+  throw new GitHubApiError("Could not confirm installation removal.");
+}
+
+export async function checkInstallationAccess(binding: { installationId: string; accountId: string }) {
+  const config = getGitHubAppConfig();
+  if (!/^[1-9][0-9]*$/.test(binding.installationId)) {
+    throw new GitHubApiError("Active GitHub installation unavailable.");
+  }
+  let response: unknown;
+  try {
+    response = await request(config, `/app/installations/${binding.installationId}`);
+  } catch (error) {
+    if (!(error instanceof GitHubApiError) || error.status !== 404) throw error;
+    await confirmRemoval(config, binding.installationId);
+    return "REVOKED" as const;
+  }
+  const parsed = statusSchema.safeParse(response);
+  if (!parsed.success || parsed.data.id !== binding.installationId ||
+      parsed.data.app_id !== config.appId || parsed.data.account.id !== binding.accountId) {
+    throw new GitHubApiError("GitHub installation identity mismatch.");
+  }
+  return parsed.data.suspended_at === null ? "ACTIVE" as const : "SUSPENDED" as const;
 }
 
 // The caller supplies a local binding ID. Never accept an external installation ID here.
@@ -162,14 +200,22 @@ export async function createInstallationToken(workspaceId: string, bindingId: st
   // Keep session and database dependencies out of the standalone app verification CLI.
   const { getActiveInstallation } = await import("@/lib/dal/github-installations");
   const installation = await getActiveInstallation(workspaceId, bindingId);
-  if (!installation || !/^[1-9][0-9]*$/.test(installation.installationId)) {
+  if (!installation || await checkInstallationAccess(installation) !== "ACTIVE") {
+    throw new GitHubApiError("Active GitHub installation unavailable.");
+  }
+
+  // A local revocation may have happened during the network round trip.
+  const current = await getActiveInstallation(workspaceId, bindingId);
+  if (!current || current.installationId !== installation.installationId ||
+      current.accountId !== installation.accountId) {
     throw new GitHubApiError("Active GitHub installation unavailable.");
   }
 
   const result = z.object({
     token: z.string().regex(/^\S+$/),
     expires_at: z.iso.datetime({ offset: true }),
-  }).safeParse(await request(getGitHubAppConfig(), installation.installationId, metadataOnly));
+  }).safeParse(await request(getGitHubAppConfig(),
+    `/app/installations/${installation.installationId}/access_tokens`, metadataOnly));
   if (!result.success || Date.parse(result.data.expires_at) <= Date.now()) {
     throw new GitHubApiError("Invalid or expired GitHub installation token.");
   }

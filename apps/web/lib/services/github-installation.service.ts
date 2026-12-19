@@ -6,12 +6,35 @@ import { z } from "zod";
 import { requireWorkspacePermission } from "@/lib/dal/workspaces";
 import { ConflictError, ForbiddenError, UnauthorizedError, ValidationError } from "@/lib/errors";
 import { getGitHubAppConfig, githubCallbackUri } from "@/lib/github/config";
-import { verifyPersonalInstallation } from "@/lib/github/client";
+import { checkInstallationAccess, verifyPersonalInstallation } from "@/lib/github/client";
+import { getCurrentPersonalInstallation } from "@/lib/dal/github-installations";
 import { hasPermission } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 
 const stateSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const lifetimeMs = 10 * 60 * 1000;
+
+export async function refreshInstallationAccess(workspaceId: string) {
+  const member = await requireWorkspacePermission(workspaceId, "repository:connect");
+  const binding = await getCurrentPersonalInstallation(workspaceId);
+  if (!binding || binding.status === "REVOKED") {
+    throw new ConflictError("No installation available to verify.");
+  }
+
+  const status = await checkInstallationAccess(binding);
+  // Compare the version we inspected, so a delayed result cannot undo a newer decision.
+  const result = await prisma.gitHubInstallation.updateMany({
+    where: {
+      workspaceId, id: binding.id, status: binding.status, updatedAt: binding.updatedAt,
+      workspace: { memberships: { some: {
+        id: member.id, userId: member.userId, role: member.role,
+      } } },
+    },
+    data: { status, lastVerifiedAt: new Date() },
+  });
+  if (result.count !== 1) throw new ConflictError("Installation or permissions changed.");
+  return status;
+}
 
 function hashState(state: string) {
   return createHash("sha256").update(state).digest("hex");

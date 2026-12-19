@@ -7,7 +7,7 @@ import type { WorkspaceRole } from "@/types/workspace";
 
 vi.mock("@/lib/dal/workspaces", () => ({ getCurrentWorkspace: vi.fn() }));
 vi.mock("@/lib/dal/github-installations", () => ({ getGitHubIntegrationStatus: vi.fn() }));
-vi.mock("@/actions/github", () => ({ startGitHubInstallation: vi.fn() }));
+vi.mock("@/actions/github", () => ({ startGitHubInstallation: vi.fn(), checkGitHubAccess: vi.fn() }));
 
 async function renderSettings(role: WorkspaceRole) {
   vi.mocked(getCurrentWorkspace).mockResolvedValue({
@@ -49,6 +49,8 @@ describe("GitHub integration settings", () => {
     expect(html).toContain("@octo");
     expect(html).toContain("Last verified");
     expect(html).toContain("View repositories");
+    expect(html).toContain("Check GitHub access");
+    expect(await renderSettings("MEMBER")).not.toContain("Check GitHub access");
     expect(html).not.toContain("Connect GitHub");
   });
 
@@ -56,6 +58,7 @@ describe("GitHub integration settings", () => {
     vi.mocked(getGitHubIntegrationStatus).mockResolvedValue({ status: "suspended", accountLogin: "octo" });
     const html = await renderSettings("OWNER");
     expect(html).toContain("Suspended");
+    expect(html).toContain("Check GitHub access");
     expect(html).not.toContain("Connect GitHub");
   });
 
