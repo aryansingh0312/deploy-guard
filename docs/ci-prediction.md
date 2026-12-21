@@ -84,6 +84,10 @@ repository. Ordinary ingestion still accepts events missing prediction facts.
 Only a queued first request with explicit null conclusion, workflow ID,
 supported trigger and head SHA qualifies. A previous run receipt or known
 start/completion suppresses capture. No network requests occur under the lock.
+If manual sync has already imported a newer queued version, intake retains
+the older receipt as STALE and skips the snapshot. The freshness check must
+precede the snapshot write because a successful early return commits the
+transaction.
 
 Signed PR receipts optionally retain base/head SHAs and three change counts.
 For a single linked PR with matching tested SHA, intake reads a committed

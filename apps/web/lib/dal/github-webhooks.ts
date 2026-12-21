@@ -65,8 +65,6 @@ export async function registerWebhookDelivery(input: VerifiedDelivery) {
       return match ? "duplicate" : "conflict";
     }
 
-    if (snapshot) await tx.featureSnapshot.create({ data: snapshot });
-
     // Equal or missing timestamps cannot establish order. K6 must refresh current
     // provider state and apply the same version guards as manual synchronization.
     if (githubUpdatedAt) {
@@ -79,6 +77,7 @@ export async function registerWebhookDelivery(input: VerifiedDelivery) {
         await tx.webhookDelivery.updateMany({
           where: { ...resource, deliveryId }, data: { status: "STALE" },
         });
+        return "registered";
       } else {
         await tx.webhookDelivery.updateMany({
           where: { ...resource, status: "PENDING", githubUpdatedAt: { lt: githubUpdatedAt } },
@@ -86,6 +85,8 @@ export async function registerWebhookDelivery(input: VerifiedDelivery) {
         });
       }
     }
+    // Keep stale receipts for auditing, but only seal eligible observations.
+    if (snapshot) await tx.featureSnapshot.create({ data: snapshot });
     return "registered";
   });
 }

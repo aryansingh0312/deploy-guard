@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/webhooks/github/route";
 import { maxWebhookBytes } from "@/lib/github/webhook";
 import { prisma } from "@/lib/prisma";
+import * as rules from "@/lib/ci/rules";
 import { createWorkspaceFixture } from "../helpers/fixtures";
 
 const secret = randomBytes(32).toString("hex");
@@ -112,6 +113,74 @@ it("isolates identical provider IDs across installations and workspace repositor
   expect((await POST(request(JSON.stringify(payload), "workflow_run"))).status).toBe(204);
   expect(await prisma.featureSnapshot.findFirstOrThrow()).toMatchObject({
     repositoryId: second.repository.id, evidenceDelivery: null, coverage: "unavailable",
+  });
+});
+
+it("rolls back the receipt and snapshot on a rejected assessment and accepts the same delivery on retry", async () => {
+  await setup();
+  const deliveryId = randomUUID();
+  const body = JSON.stringify({ ...envelope, action: "requested", workflow_run: queued });
+  const send = () => POST(request(body, "workflow_run", { "x-github-delivery": deliveryId }));
+  const original = rules.assessPreRun;
+  // Inject an unsupported stage to exercise the real PostgreSQL CHECK constraint.
+  const fault = vi.spyOn(rules, "assessPreRun").mockImplementationOnce(features => {
+    const result = original(features);
+    Object.defineProperty(result, "stage", { value: "INVALID" });
+    return result;
+  });
+  expect((await send()).status).toBe(503);
+  expect(fault).toHaveBeenCalledOnce();
+  expect(await prisma.webhookDelivery.count()).toBe(0);
+  expect(await prisma.featureSnapshot.count()).toBe(0);
+  expect(await prisma.riskAssessment.count()).toBe(0);
+  fault.mockRestore();
+  expect((await send()).status).toBe(204);
+  expect(await prisma.featureSnapshot.findMany()).toMatchObject([{ requestDelivery: deliveryId }]);
+  expect(await prisma.riskAssessment.count()).toBe(1);
+});
+
+it("replays the stored v1 inputs after completion without using the outcome or later PR totals", async () => {
+  await setup();
+  const sendTotals = (additions: number) => POST(request(JSON.stringify({
+    ...totals, pull_request: { ...totals.pull_request, additions },
+  })));
+  expect((await sendTotals(399)).status).toBe(204);
+  expect((await observe()).status).toBe(204);
+  const read = () => prisma.featureSnapshot.findFirstOrThrow({ include: { assessment: true } });
+  const before = await read();
+  expect((await sendTotals(900)).status).toBe(204);
+  expect((await POST(request(JSON.stringify(run), "workflow_run"))).status).toBe(204);
+  expect((await observe()).status).toBe(204);
+  const stored = await read();
+  expect(stored).toEqual(before);
+  expect(stored.churn).toBe(BigInt(499));
+  const { schemaVersion, coverage, ci, dependencies, churn } = stored;
+  if (schemaVersion !== 1 || coverage !== "partial") throw new Error("Unexpected stored schema");
+  const replay = rules.assessPreRun({ schemaVersion, coverage, ci, dependencies, churn: Number(churn) });
+  expect(stored.assessment).toMatchObject({
+    ruleVersion: replay.ruleVersion, severity: "unknown", stage: replay.stage, findings: replay.findings,
+  });
+});
+
+it("does not seal a request older than a queued run already imported by manual sync", async () => {
+  const { repository } = await setup();
+  await prisma.workflowRun.create({ data: {
+    repositoryId: repository.id, githubRunId: "123", attempt: 1, status: "QUEUED",
+    workflowName: "CI", headSha, githubUpdatedAt: new Date("2026-01-02T00:00:00Z"),
+  } });
+  expect((await observe({ updated_at: "2026-01-01T00:00:00Z" })).status).toBe(204);
+  expect(await prisma.webhookDelivery.findFirstOrThrow()).toMatchObject({ status: "STALE" });
+  expect(await prisma.featureSnapshot.count()).toBe(0);
+});
+
+it("rejects future-dated PR evidence and does not convert missing history to zero", async () => {
+  const { repository } = await setup();
+  await POST(request(JSON.stringify(totals)));
+  await prisma.webhookDelivery.updateMany({ where: { repositoryId: repository.id },
+    data: { receivedAt: new Date("2099-01-01T00:00:00Z") } });
+  expect((await observe()).status).toBe(204);
+  expect(await prisma.featureSnapshot.findFirstOrThrow()).toMatchObject({
+    evidenceDelivery: null, coverage: "unavailable", churn: null, priorRuns: null, failureRate: null,
   });
 });
 
