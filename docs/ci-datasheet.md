@@ -71,6 +71,60 @@ them down by trigger and coverage. Do not sum both. Counts can change with
 new pushes, retention and sync. This is a dated aggregate, not a frozen
 row-level export.
 
+## M1.1 timing validation
+
+On December 22, 2026 IST, after the M1 push at abd564ae, five retained
+snapshots matched completed first attempts of the controlled smoke workflow.
+The additional push accounts for the difference from the original four.
+Run this read-only operator check from the root:
+
+```powershell
+pnpm --filter web exec node --conditions=react-server --import tsx scripts/audit-ci-timing.ts
+```
+
+The script reads at most 20 recent v1 snapshots from one active public
+binding in a local read-only transaction. It closes the transaction before
+calling GitHub's public [run attempt](https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run-attempt)
+and [attempt jobs](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt)
+endpoints without credentials. Network errors stop the report. Identity
+mismatches, incomplete job pages, more than 100 jobs, duplicate jobs and
+inconsistent job starts disqualify the sample. Step timing is unknown if any
+job lacks a recorded step start. Only aggregate values are printed.
+
+Each interval is the second timestamp minus the first. A positive value
+means the first event was observed earlier. Ties provide no lead.
+
+| Interval | Positive / observed | Minimum ms | Maximum ms |
+| --- | ---: | ---: | ---: |
+| Request cutoff to run start | 0 / 5 | -7566 | -5089 |
+| Request cutoff to earliest job start | 4 / 5 | -566 | 9092 |
+| Request cutoff to earliest recorded step | 5 / 5 | 434 | 10092 |
+| Linked PR receipt to request cutoff | 1 / 1 | 1820 | 1820 |
+| Linked PR receipt to run start | 0 / 1 | -4536 | -4536 |
+| Linked PR receipt to earliest job start | 1 / 1 | 2464 | 2464 |
+
+The only linked PR had partial change totals. Its request cutoff preceded
+the first job by 644 ms. The four pushes lacked change evidence. Only
+retained evidence receipts for opened, reopened or synchronized PRs with
+the same installation and matching revisions qualify. The receipt time is
+a database transaction timestamp, not proof of commit or feature readiness.
+Direct [push notifications](https://docs.github.com/en/webhooks/webhook-events-and-payloads#push)
+require Contents read access and are outside current intake. A push-triggered
+workflow request does not provide the original push receipt time.
+
+**Decision — preserve v1 and defer training.** Whole-second provider
+timestamps, different clocks, queue variability and receipt latency limit
+these comparisons. A positive interval is an observed gap, not guaranteed
+compute time. No prediction was issued. First-step timing can miss runner
+setup and cannot retroactively establish pre-run eligibility. Never feed
+these post-run measurements into the feature extractor.
+
+Next test an explicitly versioned before-first-job experiment in shadow
+mode on the controlled repository. Record durable feature readiness and
+decision time independently. Match final outcomes later in a separate label
+record. Track skipped, late and ambiguous cases as well as timely ones.
+Require an agreed clock uncertainty margin before claiming usable lead.
+
 ## External source screening
 
 Reviewed publication and registry metadata on 2026-12-22 IST. No bulk files,
