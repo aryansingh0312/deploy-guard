@@ -140,3 +140,27 @@ zero. Both yield a null rate. Use all eligible supplied history without a
 rolling window. Conflicting eligible records for one run exclude that run.
 The caller must omit target results before extraction. The run ID check
 also rejects accidental self-inclusion.
+
+## Pre-run review rules v1
+
+Pass the trusted output of extractFeatures to assessPreRun in
+apps/web/lib/ci/rules.ts. Each finding references keys in that same feature
+object. Preserve the feature snapshot alongside the assessment for replay.
+The function expects typed internal data. Validate stored JSON before reuse.
+
+| Stable ID | Condition | Severity |
+| --- | --- | --- |
+| CI_WORKFLOW_CHANGED | ci is true | medium |
+| DEPENDENCY_FILE_CHANGED | dependencies is true | medium |
+| LARGE_CHURN | churn is at least 500 lines | medium |
+| INCOMPLETE_EVIDENCE | coverage is incomplete or a rule input is null | unknown |
+
+Findings appear in table order. Any medium finding sets the review priority
+to medium, even when an evidence gap is also reported. An evidence gap alone
+yields unknown. Low means complete rule inputs with no match. It gives no
+assurance that CI will pass. Multiple matches do not increase severity.
+
+The 500-line threshold is an initial review heuristic with no empirical
+calibration. Version changes to thresholds, conditions or aggregation.
+Historical rates do not contribute to v1 severity. Completed checks belong
+only in a future release review. This stage emits no probability or score.
