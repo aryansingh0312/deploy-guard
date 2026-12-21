@@ -119,11 +119,45 @@ compute time. No prediction was issued. First-step timing can miss runner
 setup and cannot retroactively establish pre-run eligibility. Never feed
 these post-run measurements into the feature extractor.
 
-Next test an explicitly versioned before-first-job experiment in shadow
-mode on the controlled repository. Record durable feature readiness and
-decision time independently. Match final outcomes later in a separate label
-record. Track skipped, late and ambiguous cases as well as timely ones.
-Require an agreed clock uncertainty margin before claiming usable lead.
+## M1.2 shadow timing v1
+
+The controlled public DeployGuard binding participates automatically.
+The experiment measures readiness of the existing deterministic assessment
+relative to the first job. It has no effect on GitHub Actions, publishes no
+prediction and leaves the v1 run-start contract unchanged.
+
+1. The authorized webhook transaction freezes features at the request cutoff,
+   evaluates the rules and commits both records. Their createdAt fields use
+   the cutoff and cannot measure processing latency.
+2. A separate statement reads the committed result and records ShadowDecision
+   with the database clock. Its readyAt is a conservative observation of
+   availability. This includes commit and query latency. It does not measure
+   the exact commit instant, browser delivery or ML inference latency.
+3. After normal ingestion succeeds, a worker seeing a completed first attempt
+   uses the existing repository reader for the attempt's jobs. It checks the
+   repository, trigger, workflow, attempt, SHA and complete job list as in M1.1.
+   It rechecks the binding before storing firstJobAt and the provider conclusion
+   in ShadowOutcome. No logs, steps or raw responses are persisted. Existing
+   records are immutable and repository deletion cascades.
+4. A repeated delivery cannot move readiness or replace an outcome. The
+   diagnostic writes are best effort. Failure after commit may leave the
+   marker absent or the outcome pending. A later completion receipt can
+   retry outcome collection. There is no retrospective readiness backfill.
+
+Read the latest 100 scoped v1 snapshots locally without calling GitHub.
+
+```powershell
+pnpm --filter web exec node --conditions=react-server --import tsx scripts/audit-ci-timing.ts --shadow
+```
+
+Lead in milliseconds equals firstJobAt minus readyAt. The report separates
+leads above one second, lags above one second and the inclusive band between
+them. The band is descriptive. It cannot establish clock synchronization.
+The unmarked count includes earlier snapshots. Pending means a decision lacks
+a verified outcome. Inconsistent time order is excluded. Nonbinary outcomes
+contribute to timing only. Keep assessments with unknown severity in timing
+counts even though they may have no actionable features. Do not infer
+classifier performance or use these measurements as pre-run features.
 
 ## External source screening
 

@@ -4,6 +4,7 @@ import { POST } from "@/app/api/webhooks/github/route";
 import { prisma } from "@/lib/prisma";
 import { getGitHubAppConfig } from "@/lib/github/config";
 import { processNextWebhook } from "@/lib/services/webhook-worker";
+import { smokeRepository } from "@/lib/dal/shadow";
 import { createWorkspaceFixture } from "../helpers/fixtures";
 
 vi.mock("@/lib/github/config", () => ({ getGitHubAppConfig: vi.fn() }));
@@ -59,6 +60,61 @@ function grant(repositories = [repo], total_count = repositories.length) {
   respond(active, { token: "temporary", expires_at: new Date(Date.now() + 3600000).toISOString() },
     { total_count, repositories });
 }
+
+const smoke = { ...repo, name: "deploy-guard", full_name: smokeRepository, private: false };
+const first = { ...run, run_attempt: 1, head_sha: "a".repeat(40), workflow_id: 77, event: "push",
+  repository: smoke, run_started_at: created_at };
+const jobs = { total_count: 1, jobs: [{ id: 1, run_id: first.id, run_attempt: 1,
+  head_sha: first.head_sha, status: "completed", started_at: "2026-01-01T00:00:05Z" }] };
+
+async function shadowRequest() {
+  const workflow_run = { ...first, status: "queued", conclusion: null, run_started_at: null };
+  return send("workflow_run", { action: "requested", workflow_run, repository: smoke });
+}
+
+it("separates committed readiness from the verified outcome and preserves both on replay", async () => {
+  await prisma.repository.updateMany({ data: { fullName: smokeRepository, isPrivate: false } });
+  await shadowRequest();
+  const before = await prisma.shadowDecision.findFirstOrThrow({
+    include: { assessment: { include: { snapshot: true } }, outcome: true },
+  });
+  expect(before.version).toBe(1);
+  expect(before.readyAt.getTime()).toBeGreaterThanOrEqual(before.assessment.snapshot.cutoff.getTime());
+  expect(before.outcome).toBeNull();
+  grant([smoke]);
+  respond(first, jobs);
+  expect(await processNextWebhook()).toBe(true);
+  const outcome = await prisma.shadowOutcome.findFirstOrThrow();
+  expect(outcome).toMatchObject({ snapshotId: before.snapshotId, conclusion: "SUCCESS",
+    firstJobAt: new Date(jobs.jobs[0].started_at) });
+  expect(http.mock.calls[4][0]).toContain("/actions/runs/44/attempts/1/jobs?per_page=100");
+  await shadowRequest();
+  grant([smoke]);
+  respond(first);
+  await processNextWebhook();
+  expect(await prisma.shadowDecision.findMany()).toMatchObject([{ readyAt: before.readyAt }]);
+  expect(await prisma.shadowOutcome.findMany()).toEqual([outcome]);
+  await expect(prisma.shadowOutcome.update({ where: { snapshotId: before.snapshotId },
+    data: { conclusion: "FAILURE" } })).rejects.toThrow();
+});
+
+it("keeps incomplete job evidence pending without failing normal ingestion", async () => {
+  await prisma.repository.updateMany({ data: { fullName: smokeRepository, isPrivate: false } });
+  const where = await shadowRequest();
+  grant([smoke]);
+  respond(first, { ...jobs, total_count: 2 });
+  await processNextWebhook();
+  expect(await prisma.webhookDelivery.findUniqueOrThrow({ where })).toMatchObject({ status: "PROCESSED" });
+  expect(await prisma.shadowDecision.count()).toBe(1);
+  expect(await prisma.shadowOutcome.count()).toBe(0);
+});
+
+it("never enrolls a private repository with the same name", async () => {
+  await prisma.repository.updateMany({ data: { fullName: smokeRepository, isPrivate: true } });
+  await shadowRequest();
+  expect(await prisma.featureSnapshot.count()).toBe(1);
+  expect(await prisma.shadowDecision.count()).toBe(0);
+});
 
 it("claims once across workers, fetches the exact PR and leaves coverage dates alone", async () => {
   const where = await send();

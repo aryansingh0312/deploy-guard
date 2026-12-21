@@ -1,8 +1,9 @@
 import "dotenv/config";
 import { prisma } from "../lib/prisma";
 import { measureTiming } from "../lib/ci/timing";
+import { summarizeShadow } from "../lib/ci/shadow-timing";
+import { shadowVersion, smokeRepository as fullName } from "../lib/dal/shadow";
 
-const fullName = "aryansingh0312/deploy-guard";
 
 // Public smoke fixture only. This operator script never sends an installation token.
 async function read(path: string): Promise<unknown> {
@@ -30,6 +31,21 @@ async function audit() {
     });
     const repo = repos[0];
     if (repos.length !== 1 || !repo.githubInstallation) throw new Error("Missing smoke repository");
+    if (process.argv.includes("--shadow")) {
+      const records = await tx.featureSnapshot.findMany({
+        where: { repositoryId: repo.id, repository: { workspaceId: repo.workspaceId }, attempt: 1, schemaVersion: 1 },
+        orderBy: [{ cutoff: "desc" }, { id: "desc" }], take: 100,
+        select: { cutoff: true, assessment: { select: { shadow: { select: {
+          readyAt: true, version: true,
+          outcome: { select: { firstJobAt: true, observedAt: true, conclusion: true } },
+        } } } } },
+      });
+      const entries = records.map(({ cutoff, assessment }) => ({
+        cutoff, decision: assessment?.shadow?.version === shadowVersion ? assessment.shadow : null,
+      }));
+      console.log(JSON.stringify({ shadowVersion, ...summarizeShadow(entries) }, null, 2));
+      return null;
+    }
     const snapshots = await tx.featureSnapshot.findMany({
       where: { repositoryId: repo.id, repository: { workspaceId: repo.workspaceId }, attempt: 1, schemaVersion: 1 },
       orderBy: [{ cutoff: "desc" }, { id: "desc" }], take: 20,
@@ -50,6 +66,7 @@ async function audit() {
     }));
   }, { isolationLevel: "RepeatableRead" });
 
+  if (!rows) return;
   const measurements = [];
   for (const row of rows) {
     if (!/^[1-9]\d*$/.test(row.githubRunId)) continue;

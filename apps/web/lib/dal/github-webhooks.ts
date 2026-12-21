@@ -2,6 +2,7 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 import { prepareObservation } from "./pre-run";
+import { markShadowReady, smokeRepository } from "./shadow";
 import type { RepositoryDelivery, VerifiedDelivery } from "@/lib/github/webhook";
 import type { Prisma } from "@/generated/prisma/client";
 
@@ -22,7 +23,7 @@ async function newerHistory(tx: Prisma.TransactionClient, repositoryId: string, 
 }
 
 export async function registerWebhookDelivery(input: VerifiedDelivery) {
-  return prisma.$transaction(async tx => {
+  const result = await prisma.$transaction(async tx => {
     if (input.repositoryId === undefined) {
       const { installationId, ownerId, event, action, deliveryId, bodyDigest } = input;
       // Only an existing personal binding can be refreshed by an event.
@@ -39,8 +40,9 @@ export async function registerWebhookDelivery(input: VerifiedDelivery) {
     }
     // Resolve the local repository from the signed identifiers. Serialize decisions
     // for this repository and prevent a concurrent unlink or installation revocation.
-    const [repo] = await tx.$queryRaw<{ id: string; workspaceId: string }[]>`
-      SELECT r.id, r."workspaceId" FROM "Repository" r
+    const [repo] = await tx.$queryRaw<{ id: string; workspaceId: string; smoke: boolean }[]>`
+      SELECT r.id, r."workspaceId", (lower(r."fullName") = ${smokeRepository} AND NOT r."isPrivate") AS smoke
+      FROM "Repository" r
       JOIN "GitHubInstallation" i ON i.id = r."githubInstallationId" AND i."workspaceId" = r."workspaceId"
       WHERE i."installationId" = ${input.installationId} AND i."accountId" = ${input.ownerId}
         AND i."accountType" = 'USER' AND i.status = 'ACTIVE' AND r."githubId" = ${input.repositoryId}
@@ -86,7 +88,14 @@ export async function registerWebhookDelivery(input: VerifiedDelivery) {
       }
     }
     // Keep stale receipts for auditing, but only seal eligible observations.
-    if (snapshot) await tx.featureSnapshot.create({ data: snapshot });
+    if (snapshot) {
+      const saved = await tx.featureSnapshot.create({ data: snapshot, select: { id: true } });
+      if (repo.smoke) return { snapshotId: saved.id, repositoryId: repo.id, workspaceId: repo.workspaceId, installationId };
+    }
     return "registered";
   });
+  if (typeof result === "string") return result;
+  // The separate statement can only see a durable, committed assessment.
+  await markShadowReady(result).catch(() => console.warn("Shadow readiness unavailable."));
+  return "registered";
 }

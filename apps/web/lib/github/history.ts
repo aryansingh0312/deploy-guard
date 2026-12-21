@@ -70,9 +70,10 @@ const runs = z.object({ workflow_runs: z.array(runSchema).max(50) });
 
 export async function readWorkflowAttempt(read: Read, githubId: string, attempt: number) {
   if (!/^[1-9]\d*$/.test(githubId)) throw new GitHubApiError("Invalid workflow ID.");
-  const run = runSchema.parse(await read("/actions/runs/" + githubId + "/attempts/" + attempt));
+  const provider = await read("/actions/runs/" + githubId + "/attempts/" + attempt);
+  const run = runSchema.parse(provider);
   if (run.githubRunId !== githubId || run.attempt !== attempt) throw new GitHubApiError("Workflow attempt changed.");
-  return run;
+  return { run, provider };
 }
 
 export async function readWorkflowRuns(read: Read) {

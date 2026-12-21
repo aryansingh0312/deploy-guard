@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { deliveryAccess, GitHubApiError } from "@/lib/github/client";
 import { readPullRequest, readWorkflowAttempt } from "@/lib/github/history";
 import { saveHistory } from "@/lib/dal/save-history";
+import { recordShadowOutcome, smokeRepository } from "@/lib/dal/shadow";
 import type { Prisma } from "@/generated/prisma/client";
 
 const maxAttempts = 3;
@@ -67,8 +68,9 @@ async function processDelivery(job: Job) {
     if (!repositoryId) throw new Error("Missing repository.");
     const pull = job.event === "pull_request" && job.pullNumber
       ? await readPullRequest(access.reader.read, job.pullNumber, job.resourceId) : null;
-    const run = job.event === "workflow_run" && job.runAttempt
+    const attempt = job.event === "workflow_run" && job.runAttempt
       ? await readWorkflowAttempt(access.reader.read, job.resourceId, job.runAttempt) : null;
+    const run = attempt?.run;
     const snapshot = pull ?? run;
     if (!snapshot) throw new Error("Unsupported resource.");
     if (job.githubUpdatedAt && (!snapshot.githubUpdatedAt || snapshot.githubUpdatedAt < job.githubUpdatedAt)) {
@@ -90,6 +92,13 @@ async function processDelivery(job: Job) {
       await saveHistory(tx, repositoryId, pull ? [pull] : [], run ? [run] : []);
       await finish(tx, job, "PROCESSED");
     });
+    // Diagnostics cannot roll back normal sync or consume a webhook retry.
+    if (attempt && run?.status === "COMPLETED" && run.attempt === 1 &&
+        !access.reader.metadata.isPrivate && access.reader.metadata.fullName.toLowerCase() === smokeRepository) {
+      await recordShadowOutcome({ repositoryId, workspaceId, installationId,
+        githubId: access.githubId, githubRunId: run.githubRunId }, attempt.provider, access.reader.read)
+        .catch(() => console.warn("Shadow outcome unavailable."));
+    }
     return;
   }
 

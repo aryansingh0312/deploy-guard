@@ -309,6 +309,25 @@ model RiskAssessment {
   createdAt   DateTime @default(now())
 
   snapshot FeatureSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+  shadow   ShadowDecision?
+}
+
+model ShadowDecision {
+  snapshotId String   @id
+  version    Int
+  readyAt    DateTime @default(dbgenerated("clock_timestamp()"))
+
+  assessment RiskAssessment @relation(fields: [snapshotId], references: [snapshotId], onDelete: Cascade)
+  outcome    ShadowOutcome?
+}
+
+model ShadowOutcome {
+  snapshotId String   @id
+  firstJobAt DateTime
+  conclusion WorkflowConclusion
+  observedAt DateTime @default(dbgenerated("clock_timestamp()"))
+
+  decision ShadowDecision @relation(fields: [snapshotId], references: [snapshotId], onDelete: Cascade)
 }
 
 enum SyncStatus {
