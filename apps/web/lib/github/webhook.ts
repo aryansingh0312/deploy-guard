@@ -52,6 +52,33 @@ const pull = repositoryEvent.extend({
 }).refine(event => event.number === event.pull_request.number &&
   event.repository.id === event.pull_request.base.repo.id);
 
+// Missing prediction facts should never prevent ordinary history ingestion.
+const sha = z.string().regex(/^[a-f0-9]{40}$/);
+const count = z.int().min(0).max(2147483647);
+const totals = z.object({ pull_request: z.object({
+  base: z.object({ sha }), head: z.object({ sha }),
+  changed_files: count, additions: count, deletions: count,
+}) });
+const queued = z.object({ workflow_run: z.object({
+  workflow_id: id, head_sha: sha, event: z.enum(["push", "pull_request"]),
+  status: z.literal("queued"), conclusion: z.null(),
+  pull_requests: z.tuple([z.object({
+    id, number: positiveInt, base: z.object({ sha, repo: z.object({ id }) }), head: z.object({ sha }),
+  })]).nullable().catch(null),
+}) });
+
+function observation(body: unknown, repositoryId: string) {
+  const run = queued.safeParse(body).data?.workflow_run;
+  if (!run) return null;
+  const pr = run.event === "pull_request" ? run.pull_requests?.[0] : null;
+  return {
+    workflowId: run.workflow_id, headSha: run.head_sha, trigger: run.event,
+    pull: pr && pr.base.repo.id === repositoryId ? {
+      githubId: pr.id, number: pr.number, baseSha: pr.base.sha, headSha: pr.head.sha,
+    } : null,
+  };
+}
+
 const workflow = repositoryEvent.extend({
   action: z.enum(["requested", "in_progress", "completed"]),
   workflow_run: z.object({
@@ -98,7 +125,12 @@ export function parseWebhook(headers: Headers, bytes: Buffer) {
   if (!result.success) return null;
   const data = result.data;
   const resource = "pull_request" in data ? data.pull_request : data.workflow_run;
+  const summary = event === "pull_request" ? totals.safeParse(body).data?.pull_request : null;
   return {
+    totals: summary ? { pullBaseSha: summary.base.sha, pullHeadSha: summary.head.sha,
+      pullFiles: summary.changed_files, pullAdditions: summary.additions, pullDeletions: summary.deletions } : null,
+    observation: data.action === "requested" && "run_attempt" in resource && resource.run_attempt === 1
+      ? observation(body, data.repository.id) : null,
     event, deliveryId: delivery.data, installationId: data.installation.id,
     repositoryId: data.repository.id, ownerId: data.repository.owner.id,
     action: data.action, resourceId: resource.id, githubUpdatedAt: resource.updated_at,

@@ -214,6 +214,7 @@ model Repository {
   workflowRuns       WorkflowRun[]
   syncJobs           RepositorySyncJob[]
   webhookDeliveries  WebhookDelivery[]
+  featureSnapshots   FeatureSnapshot[]
 
   @@unique([workspaceId, githubId])
   @@index([workspaceId, githubInstallationId])
@@ -237,6 +238,11 @@ model WebhookDelivery {
   action          String
   resourceId      String
   pullNumber      Int?
+  pullBaseSha     String?
+  pullHeadSha     String?
+  pullFiles       Int?
+  pullAdditions   Int?
+  pullDeletions   Int?
   runAttempt      Int?
   githubUpdatedAt DateTime?
   bodyDigest      String                @db.Char(64)
@@ -255,7 +261,54 @@ model WebhookDelivery {
   @@index([status, updatedAt])
   @@index([installationId, status])
   @@index([repositoryId, status, receivedAt])
+  @@index([repositoryId, pullNumber, receivedAt])
   @@index([repositoryId, event, resourceId, runAttempt, githubUpdatedAt], map: "WebhookDelivery_resource_version_idx")
+}
+
+model FeatureSnapshot {
+  id               String   @id @default(cuid())
+  repositoryId     String
+  githubRunId      String
+  attempt          Int
+  workflowId       String
+  trigger          String
+  headSha          String
+  pullNumber       Int?
+  pullBaseSha      String?
+  pullHeadSha      String?
+  cutoff           DateTime
+  requestDelivery  String   @db.Uuid
+  evidenceDelivery String?  @db.Uuid
+  schemaVersion    Int
+  coverage         String
+  filesChanged     Int?
+  additions        Int?
+  deletions        Int?
+  churn            BigInt?
+  tests            Boolean?
+  ci               Boolean?
+  config           Boolean?
+  dependencies     Boolean?
+  priorRuns        Int?
+  failureRate      Float?
+  createdAt        DateTime @default(now())
+
+  repository Repository      @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  assessment RiskAssessment?
+
+  @@unique([repositoryId, githubRunId, attempt])
+  @@index([repositoryId, cutoff])
+}
+
+model RiskAssessment {
+  snapshotId  String   @id
+  stage       String
+  ruleVersion Int
+  severity    String
+  findings    Json
+  createdAt   DateTime @default(now())
+
+  snapshot FeatureSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
 }
 
 enum SyncStatus {

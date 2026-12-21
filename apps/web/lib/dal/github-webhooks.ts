@@ -1,6 +1,7 @@
 import "server-only";
 
 import { prisma } from "@/lib/prisma";
+import { prepareObservation } from "./pre-run";
 import type { RepositoryDelivery, VerifiedDelivery } from "@/lib/github/webhook";
 import type { Prisma } from "@/generated/prisma/client";
 
@@ -38,8 +39,8 @@ export async function registerWebhookDelivery(input: VerifiedDelivery) {
     }
     // Resolve the local repository from the signed identifiers. Serialize decisions
     // for this repository and prevent a concurrent unlink or installation revocation.
-    const [repo] = await tx.$queryRaw<{ id: string }[]>`
-      SELECT r.id FROM "Repository" r
+    const [repo] = await tx.$queryRaw<{ id: string; workspaceId: string }[]>`
+      SELECT r.id, r."workspaceId" FROM "Repository" r
       JOIN "GitHubInstallation" i ON i.id = r."githubInstallationId" AND i."workspaceId" = r."workspaceId"
       WHERE i."installationId" = ${input.installationId} AND i."accountId" = ${input.ownerId}
         AND i."accountType" = 'USER' AND i.status = 'ACTIVE' AND r."githubId" = ${input.repositoryId}
@@ -50,8 +51,10 @@ export async function registerWebhookDelivery(input: VerifiedDelivery) {
     const { event, action, resourceId, pullNumber, runAttempt, installationId, deliveryId,
       githubUpdatedAt, bodyDigest } = input;
     const resource = { repositoryId: repo.id, installationId, event, resourceId, pullNumber, runAttempt };
+    const snapshot = await prepareObservation(tx, repo, input);
     const inserted = await tx.webhookDelivery.createMany({
-      data: [{ ...resource, deliveryId, action, githubUpdatedAt, bodyDigest }],
+      data: [{ ...resource, deliveryId, action, githubUpdatedAt, bodyDigest,
+        ...input.totals, receivedAt: snapshot?.cutoff }],
       skipDuplicates: true,
     });
     if (!inserted.count) {
@@ -61,6 +64,8 @@ export async function registerWebhookDelivery(input: VerifiedDelivery) {
       });
       return match ? "duplicate" : "conflict";
     }
+
+    if (snapshot) await tx.featureSnapshot.create({ data: snapshot });
 
     // Equal or missing timestamps cannot establish order. K6 must refresh current
     // provider state and apply the same version guards as manual synchronization.

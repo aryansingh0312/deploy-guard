@@ -40,6 +40,81 @@ async function setup(key = "one", installationId = "101") {
   return { binding, repository };
 }
 
+const baseSha = "b".repeat(40);
+const headSha = "a".repeat(40);
+const linked = { ...pull.pull_request, base: { ...pull.pull_request.base, sha: baseSha },
+  head: { ...pull.pull_request.head, sha: headSha } };
+const totals = { ...pull, pull_request: { ...linked, changed_files: 3, additions: 400, deletions: 100 } };
+const queued = { ...run.workflow_run, workflow_id: 55, event: "pull_request", status: "queued",
+  conclusion: null, head_sha: headSha, pull_requests: [linked] };
+
+function observe(fields: Record<string, unknown> = {}) {
+  return POST(request(JSON.stringify({ ...envelope, action: "requested",
+    workflow_run: { ...queued, ...fields } }), "workflow_run"));
+}
+
+it("seals matching signed totals and a single assessment across concurrent requests and receipt expiry", async () => {
+  const { repository } = await setup();
+  expect((await POST(request(JSON.stringify(totals)))).status).toBe(204);
+  const responses = await Promise.all([observe(), observe()]);
+  expect(responses.map(r => r.status)).toEqual([204, 204]);
+  const snapshot = await prisma.featureSnapshot.findFirstOrThrow({ include: { assessment: true } });
+  expect(snapshot).toMatchObject({
+    repositoryId: repository.id, githubRunId: "123", attempt: 1, workflowId: "55",
+    pullNumber: 7, pullHeadSha: headSha, pullBaseSha: baseSha, headSha, schemaVersion: 1,
+    coverage: "partial", churn: BigInt(500), filesChanged: 3, ci: null, priorRuns: null,
+    assessment: { stage: "PRE_RUN", ruleVersion: 1, severity: "medium",
+      findings: [{ id: "LARGE_CHURN" }, { id: "INCOMPLETE_EVIDENCE" }] },
+  });
+  const receipt = await prisma.webhookDelivery.findUniqueOrThrow({ where: { deliveryId: snapshot.requestDelivery } });
+  expect(snapshot.cutoff).toEqual(receipt.receivedAt);
+  expect(snapshot.evidenceDelivery).toBeTruthy();
+  await prisma.webhookDelivery.deleteMany({ where: { repositoryId: repository.id } });
+  expect((await observe()).status).toBe(204);
+  expect(await prisma.featureSnapshot.findMany({ include: { assessment: true } })).toEqual([snapshot]);
+  await expect(prisma.featureSnapshot.update({ where: { id: snapshot.id }, data: { churn: 0 } })).rejects.toThrow();
+  await expect(prisma.riskAssessment.delete({ where: { snapshotId: snapshot.id } })).rejects.toThrow();
+  await prisma.repository.delete({ where: { id: repository.id } });
+  expect(await prisma.riskAssessment.count()).toBe(0);
+});
+
+it("keeps late, mismatched and ambiguous PR evidence out of pre-run assessments", async () => {
+  await setup();
+  expect((await observe()).status).toBe(204);
+  await POST(request(JSON.stringify(totals)));
+  await observe({ id: 124, head_sha: baseSha });
+  await observe({ id: 125, pull_requests: [linked, linked] });
+  await observe({ id: 126, event: "push" });
+  await observe({ id: 127, pull_requests: [{ ...linked, base: { ...linked.base, sha: headSha } }] });
+  const rows = await prisma.featureSnapshot.findMany({ include: { assessment: true } });
+  expect(rows).toHaveLength(5);
+  for (const row of rows) expect(row).toMatchObject({
+    coverage: "unavailable", churn: null, evidenceDelivery: null, assessment: { severity: "unknown" },
+  });
+});
+
+it("does not snapshot late requests, reruns, invalid contexts or unauthorized repositories", async () => {
+  expect((await observe()).status).toBe(403);
+  await setup();
+  await POST(request(JSON.stringify(run), "workflow_run"));
+  for (const fields of [{}, { id: 124, run_attempt: 2 }, { id: 125, event: "schedule" },
+    { id: 126, conclusion: "failure" }, { id: 127, status: "in_progress" }, { id: 128, head_sha: "bad" }]) {
+    expect((await observe(fields)).status).toBe(204);
+  }
+  expect(await prisma.featureSnapshot.count()).toBe(0);
+});
+
+it("isolates identical provider IDs across installations and workspace repositories", async () => {
+  await setup();
+  await POST(request(JSON.stringify(totals)));
+  const second = await setup("second-tenant", "102");
+  const payload = { ...envelope, installation: { id: 102 }, action: "requested", workflow_run: queued };
+  expect((await POST(request(JSON.stringify(payload), "workflow_run"))).status).toBe(204);
+  expect(await prisma.featureSnapshot.findFirstOrThrow()).toMatchObject({
+    repositoryId: second.repository.id, evidenceDelivery: null, coverage: "unavailable",
+  });
+});
+
 it("records only receipt metadata without changing repository history", async () => {
   await setup();
   const before = await prisma.repository.findMany();
