@@ -12,23 +12,33 @@ const maxAttempts = 3;
 // to commit when its lease expires, even if another worker has already started.
 async function claim() {
   return prisma.$transaction(async tx => {
-    const [next] = await tx.$queryRaw<{ deliveryId: string }[]>`
-      SELECT "deliveryId" FROM "WebhookDelivery"
+    const [next] = await tx.$queryRaw<{ deliveryId: string; attempts: number; manualRetries: number; status: string }[]>`
+      SELECT "deliveryId", attempts, "manualRetries", status::text FROM "WebhookDelivery"
       WHERE status IN ('PENDING', 'PROCESSING') AND "availableAt" <= CURRENT_TIMESTAMP
       ORDER BY "availableAt", "receivedAt", "deliveryId"
       LIMIT 1 FOR UPDATE SKIP LOCKED
     `;
     if (!next) return null;
+    // An expired final lease consumed its attempt. Never reset the generation
+    // counter, even when an operator later requests one more attempt.
+    if (next.status === "PROCESSING" && (next.manualRetries > 0 || next.attempts >= maxAttempts)) {
+      await tx.webhookDelivery.update({
+        where: { deliveryId: next.deliveryId },
+        data: { status: "FAILED", failureCode: "EXPIRED", availableAt: new Date() },
+      });
+      return "expired" as const;
+    }
     return tx.webhookDelivery.update({
       where: { deliveryId: next.deliveryId },
-      data: { attempts: { increment: 1 }, status: "PROCESSING", availableAt: new Date(Date.now() + 300_000) },
+      data: { attempts: { increment: 1 }, status: "PROCESSING", failureCode: null,
+        availableAt: new Date(Date.now() + 300_000) },
       select: { deliveryId: true, attempts: true, repositoryId: true, installationId: true,
-        event: true, pullNumber: true, resourceId: true, runAttempt: true, githubUpdatedAt: true },
+        event: true, pullNumber: true, resourceId: true, runAttempt: true, githubUpdatedAt: true, manualRetries: true },
     });
   });
 }
 
-type Job = NonNullable<Awaited<ReturnType<typeof claim>>>;
+type Job = Exclude<Awaited<ReturnType<typeof claim>>, null | "expired">;
 
 function lease(job: Job) {
   return { deliveryId: job.deliveryId, attempts: job.attempts, status: "PROCESSING" as const,
@@ -120,18 +130,22 @@ async function processDelivery(job: Job) {
 export async function processNextWebhook() {
   const job = await claim();
   if (!job) return false;
+  if (job === "expired") return true;
   try {
-    if (job.attempts > maxAttempts) throw new Error("Retry limit reached.");
+    if (job.attempts > maxAttempts + job.manualRetries) throw new Error("Retry limit reached.");
     await processDelivery(job);
   } catch (error) {
     const api = error instanceof GitHubApiError ? error : null;
     const retryable = !api || api.transient || api.retryAfterSeconds || api.status === 404;
-    const pending = retryable && job.attempts < maxAttempts;
+    const pending = retryable && job.manualRetries === 0 && job.attempts < maxAttempts;
     const seconds = api?.retryAfterSeconds ?? 5 * 2 ** (job.attempts - 1);
+    const failureCode = api?.retryAfterSeconds ? "RATE_LIMIT" :
+      api?.status === 401 || api?.status === 403 ? "ACCESS" :
+      api?.status === 404 ? "MISSING" : api?.transient ? "TEMPORARY" : "PROCESSING";
     await prisma.webhookDelivery.updateMany({
       where: lease(job),
-      data: { status: pending ? "PENDING" : "FAILED",
-        ...(pending && { availableAt: new Date(Date.now() + 1000 * seconds) }) },
+      data: { status: pending ? "PENDING" : "FAILED", failureCode,
+        availableAt: new Date(Date.now() + (pending || api?.retryAfterSeconds ? 1000 * seconds : 0)) },
     });
   }
   return true;

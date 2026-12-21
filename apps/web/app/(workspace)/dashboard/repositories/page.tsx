@@ -9,6 +9,8 @@ import { hasPermission } from "@/lib/permissions";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { RepositoryStats } from "@/components/repositories/repository-stats";
 import { RepositoryList } from "@/components/repositories/repository-list";
+import { WebhookFailures } from "@/components/repositories/webhook-failures";
+import { getWebhookFailures } from "@/lib/services/webhook-recovery";
 
 import { getCurrentWorkspace } from "@/lib/dal/workspaces";
 import { getRepositories } from "@/lib/dal/repositories";
@@ -22,7 +24,10 @@ export const metadata: Metadata = {
 async function RepositoriesContent() {
     const workspace = await getCurrentWorkspace();
 
-    const repositories = await getRepositories(workspace.id);
+    const [repositories, failures] = await Promise.all([
+        getRepositories(workspace.id),
+        getWebhookFailures(workspace.id),
+    ]);
 
     return (
         <div className="space-y-6">
@@ -38,6 +43,7 @@ async function RepositoriesContent() {
             />
 
             <RepositoryStats repositories={repositories} />
+            <WebhookFailures failures={failures} />
 
             <RepositoryList repositories={repositories} canSync={hasPermission(workspace.role, "repository:connect")} />
         </div>

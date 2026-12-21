@@ -243,6 +243,8 @@ model WebhookDelivery {
   status          WebhookDeliveryStatus @default(PENDING)
   receivedAt      DateTime              @default(now())
   attempts        Int                   @default(0)
+  manualRetries   Int                   @default(0)
+  failureCode     String?               @db.VarChar(32)
   availableAt     DateTime              @default(now())
   updatedAt       DateTime              @updatedAt
 
@@ -250,6 +252,7 @@ model WebhookDelivery {
   installation GitHubInstallation @relation(fields: [installationId], references: [installationId], onDelete: Cascade)
 
   @@index([status, availableAt])
+  @@index([status, updatedAt])
   @@index([installationId, status])
   @@index([repositoryId, status, receivedAt])
   @@index([repositoryId, event, resourceId, runAttempt, githubUpdatedAt], map: "WebhookDelivery_resource_version_idx")

@@ -10,6 +10,7 @@
     "github:check": "node --conditions=react-server --import tsx scripts/check-github-config.ts",
     "github:verify": "node --conditions=react-server --import tsx scripts/verify-github-app.ts",
     "webhooks:worker": "node --conditions=react-server --import tsx scripts/webhook-worker.ts",
+    "webhooks:cleanup": "node --conditions=react-server --import tsx scripts/webhook-cleanup.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",

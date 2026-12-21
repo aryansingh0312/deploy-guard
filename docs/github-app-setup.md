@@ -166,6 +166,24 @@ PR and workflow deliveries fetch current details for the exact PR or run attempt
 
 Installation creation, deletion, suspension, restoration, permission acceptance and installation repository changes trigger a live verification of an existing binding. New installations still require interactive authorization. Active grants are checked across up to ten pages of 25 repositories each. An incomplete list cannot remove links. A complete list detaches missing repositories and preserves local history. Newly granted repositories require explicit connection. Revocation cancels outstanding work.
 
+## Recover failed updates (K7)
+
+After migration twelve, regenerate Prisma Client and restart both the web process and the worker. Open **Repositories** to see up to ten failed GitHub updates, prioritizing those with fewer manual retries. The section disappears when no failures remain. Only safe messages reach the browser. Check installation access or wait for any displayed GitHub cooldown before retrying.
+
+Owners and admins can choose **Retry update** for a linked resource or an eligible installation event. Each click queues a single worker attempt. The original receipt allows up to three automatic attempts plus two manual retries. The attempt number keeps increasing so an older worker cannot commit for a newer claim. Refresh after processing to see the result. A queued retry is not proof of success. If retries run out, use **Sync repository** to reconcile recent history or **Check GitHub access** for the installation. A manual sync does not erase a failed receipt.
+
+### Receipt retention
+
+Run the operator command from the workspace root using the target workspace slug. Review the server environment and database target first. The default command only counts the next eligible batch.
+
+```powershell
+pnpm --filter web webhooks:cleanup <workspace-slug>
+```
+
+Replace the placeholder with the actual slug. Append `--apply` only for an intentional deletion. Each invocation selects up to 100 processed, failed, stale or cancelled receipts last updated more than 30 days ago. The delete rechecks eligibility to protect newly queued work. No automatic purge is scheduled. Pending and processing deliveries, imported history and sync jobs are preserved.
+
+Deleting a receipt also removes its delivery ID from deduplication. An old redelivery can then be admitted again. GitHub access checks and history version checks still apply.
+
 ## GitHub references
 
 - [Registration options](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app)

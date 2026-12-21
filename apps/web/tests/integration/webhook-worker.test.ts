@@ -213,3 +213,35 @@ it("checks the binding again after the last network call", async () => {
   expect(await prisma.pullRequest.count()).toBe(0);
   expect((await prisma.webhookDelivery.findUniqueOrThrow({ where })).status).toBe("CANCELLED");
 });
+
+it("processes a manual retry after the automatic budget is exhausted", async () => {
+  const where = await send();
+  await prisma.webhookDelivery.update({ where, data: { attempts: 3, manualRetries: 1 } });
+  grant();
+  respond(pr);
+  await processNextWebhook();
+  expect(await prisma.webhookDelivery.findUnique({ where })).toMatchObject({
+    attempts: 4, manualRetries: 1, status: "PROCESSED", failureCode: null,
+  });
+});
+
+it("honors rate limits after a manual attempt without starting another automatic retry", async () => {
+  const where = await send();
+  await prisma.webhookDelivery.update({ where, data: { attempts: 1, manualRetries: 1 } });
+  const start = Date.now();
+  respond(new Response(null, { status: 429, headers: { "retry-after": "120" } }));
+  await processNextWebhook();
+  const result = await prisma.webhookDelivery.findUniqueOrThrow({ where });
+  expect(result).toMatchObject({ status: "FAILED", attempts: 2, failureCode: "RATE_LIMIT" });
+  expect(result.availableAt.getTime()).toBeGreaterThanOrEqual(start + 120000);
+});
+
+it("marks an abandoned final lease failed without consuming a manual retry", async () => {
+  const where = await send();
+  await prisma.webhookDelivery.update({ where, data: { attempts: 3, status: "PROCESSING", availableAt: new Date(0) } });
+  await processNextWebhook();
+  expect(http).not.toHaveBeenCalled();
+  expect(await prisma.webhookDelivery.findUnique({ where })).toMatchObject({
+    attempts: 3, manualRetries: 0, status: "FAILED", failureCode: "EXPIRED",
+  });
+});
