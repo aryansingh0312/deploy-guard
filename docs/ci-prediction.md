@@ -85,3 +85,28 @@ receipt. WorkflowRun and PullRequest hold mutable state. Neither a delayed
 API fetch nor a manual sync reconstructs what was known at T. Keep existing
 rows for CI History. Future intake must capture the missing facts and
 preserve evidence versions before claiming prospective coverage.
+
+## Collecting PR change evidence
+
+The server-only collectPullChanges(workspaceId, pullRequestId) service
+requires repository connection permission and a synced PR. It checks access
+again after GitHub responds. It makes no database writes and has no public
+route. Push-only evidence remains unavailable.
+
+The reader checks the stored PR identity and head, reads at most three
+100-file pages and compares both revisions and totals before and after.
+These checks detect ordinary changes during pagination but cannot guarantee
+an atomic GitHub snapshot. Treat paths as untrusted strings. Never open them
+on disk. Patch presence proves neither completeness nor file type.
+
+- complete means the file list and counts reconcile, even if patches are absent.
+- partial means the limit was reached or GitHub returned fewer files than
+  expected. Additions and deletions at the top level cover the whole PR.
+  Never infer the absence of a file category from a partial list.
+- unavailable means no usable evidence. A revision mismatch requires a
+  fresh sync or a new observation. Authorization failures can throw.
+
+observedAt records collection time only. A future snapshot writer must
+establish durable visibility before T and verify the base/head association
+with the exact tested change. Calling this service after T cannot supply
+historical pre-run features for that request.

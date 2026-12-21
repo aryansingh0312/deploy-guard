@@ -7,6 +7,8 @@ import { prisma } from "@/lib/prisma";
 import { getGitHubAppConfig } from "@/lib/github/config";
 import { getRepositories } from "@/lib/dal/repositories";
 import { syncRepository } from "@/lib/services/repository-sync.service";
+import { collectPullChanges } from "@/lib/services/pull-changes.service";
+import { ForbiddenError } from "@/lib/errors";
 import { authenticateAs, createWorkspaceFixture } from "../helpers/fixtures";
 
 vi.mock("@/lib/github/config", () => ({ getGitHubAppConfig: vi.fn() }));
@@ -52,6 +54,27 @@ function grant(metadata = repo) {
   { total_count: 1, repositories: [metadata] });
 }
 afterEach(() => vi.unstubAllGlobals());
+
+it("collects only connected PR metadata and denies other workspaces before GitHub access", async () => {
+  const { workspaceId, sync, stored } = await setup();
+  const detail = { ...pr, base: { ...pr.base, sha: "b".repeat(40) },
+    head: { ...pr.head, sha: "a".repeat(40) } };
+  grant();
+  respond([detail], detail, { workflow_runs: [] });
+  await sync();
+  const [pull] = (await stored()).pullRequests;
+  grant();
+  respond(detail, [{ filename: "test.ts", status: "added", additions: 2, deletions: 1 }], detail);
+  expect(await collectPullChanges(workspaceId, pull.id)).toMatchObject({
+    status: "complete", headSha: detail.head.sha, files: [{ path: "test.ts" }],
+  });
+  const other = await createWorkspaceFixture("other-changes");
+  authenticateAs(other.user);
+  http.mockClear();
+  await expect(collectPullChanges(other.workspace.id, pull.id)).rejects.toThrow(ForbiddenError);
+  await expect(collectPullChanges(workspaceId, pull.id)).rejects.toThrow();
+  expect(http).not.toHaveBeenCalled();
+});
 
 it("syncs scoped history through the action and updates existing rows on replay", async () => {
   const { where, sync, stored } = await setup();
