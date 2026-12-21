@@ -1,0 +1,87 @@
+# CI prediction contract v1
+
+When GitHub requests a workflow for a push or pull request, should a developer
+prioritize reviewing this change while CI is pending? The target is the chance
+that the first attempt ends in FAILURE among attempts ending in FAILURE or
+SUCCESS. It says nothing about production outages. Track excluded outcomes
+alongside coverage so users can judge how representative this target is.
+
+This is a design contract. DeployGuard does not yet record pre-run snapshots
+or serve a trained model.
+
+## One observation per workflow run
+
+1. Accept only a verified, authorized GitHub workflow_run event with action
+   requested, explicit run_attempt 1 and trigger push or pull_request.
+   Require an active installation bound to the workspace and repository.
+   Require a queued run with no conclusion, stable workflow ID, run ID and
+   exact run head SHA. Keep provider IDs as strings.
+2. Set cutoff T to the first accepted request's server-recorded receivedAt
+   in UTC. Freeze the validated request facts at intake. Key the observation
+   by workspace, repository, GitHub run ID and attempt. A duplicate delivery,
+   even under another delivery ID, cannot move T. A new run on the same SHA
+   is a distinct observation. Keep related changes together in evaluation.
+3. Reject late requests if start or completion is already known. Before
+   publishing, recheck access and require fresh evidence the exact attempt
+   is still queued. Suppress stale or unverifiable predictions. Record the
+   issue time separately. For evaluation require a trustworthy execution
+   start strictly after issue time. Exclude ties, missing proof and conflicting
+   timestamps. A queued check alone cannot rule out a race.
+
+## What the feature reader can see
+
+Pass only allowlisted identity and change context from the request plus
+authorized, immutable evidence already available strictly before T. Status
+checks gate eligibility and never enter the feature vector.
+
+- For change metadata require the exact base and head revisions and a
+  verified association with this run. A PR branch tip can differ from the
+  tested merge commit. Never substitute the latest PR or infer a match by
+  branch name. Mark missing or partial evidence explicitly.
+- For workflow history use other first attempts in the same workspace,
+  repository and workflow ID with a binary result both finalized and
+  durably visible before T. Count failures divided by eligible results.
+  With no eligible results report zero observations and an unknown rate.
+  Exclude the entire target run. Provider timestamps alone cannot establish
+  local visibility. Omit evidence with uncertain ordering.
+- Never read the target's jobs, logs, check results, duration, conclusion
+  or later edits as features. Completed checks belong in a separate
+  release review. A worker may compute later from frozen inputs only.
+
+## Label after the observation is sealed
+
+Join the matching attempt by the full observation key and verify workflow
+and SHA. Quarantine identity conflicts. Only the label writer sees outcomes.
+
+| Attempt 1 state | Label |
+| --- | --- |
+| COMPLETED with FAILURE | 1 |
+| COMPLETED with SUCCESS | 0 |
+| COMPLETED with CANCELLED, SKIPPED, TIMED_OUT, ACTION_REQUIRED, NEUTRAL, OTHER or missing conclusion | Exclude from binary evaluation |
+| QUEUED, IN_PROGRESS or UNKNOWN | Pending, exclude if unresolved at dataset freeze |
+
+Never replace a first attempt with a rerun. The dashboard's retrospective
+success rate uses a different denominator. Version any change to this target.
+
+## Acceptance examples
+
+Assume T is 10:00 UTC and the prediction is issued at 10:01 before a
+verified 10:02 start, except where stated.
+
+| Evidence | Expected result |
+| --- | --- |
+| Prior success visible at 09:59, prior failure first imported at 10:03 | History count 1, failure rate 0 |
+| Only prior result becomes visible exactly at 10:00 | History count 0, rate unknown |
+| PR diff first fetched at 10:01 | Missing at cutoff |
+| Attempt 1 fails and attempt 2 succeeds | One observation labeled 1 |
+| Completion arrives before requested | No pre-run observation |
+| Execution started at 10:01 | Exclude from pre-run evaluation |
+
+## Current storage limits
+
+The webhook validator retains run identity and provider update time but
+does not require all the request facts above. WebhookDelivery is a temporary
+receipt. WorkflowRun and PullRequest hold mutable state. Neither a delayed
+API fetch nor a manual sync reconstructs what was known at T. Keep existing
+rows for CI History. Future intake must capture the missing facts and
+preserve evidence versions before claiming prospective coverage.
