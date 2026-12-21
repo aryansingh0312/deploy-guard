@@ -190,3 +190,19 @@ The 500-line threshold is an initial review heuristic with no empirical
 calibration. Version changes to thresholds, conditions or aggregation.
 Historical rates do not contribute to v1 severity. Completed checks belong
 only in a future release review. This stage emits no probability or score.
+
+## Reading assessments
+
+Open `/dashboard/assessments` with assessment read permission. The server
+selects the current workspace from the session. Repository and severity
+filters narrow that scope. Pages contain up to five observations ordered
+by cutoff, with snapshot ID breaking ties. Run and commit links search
+CI History within the same repository. A run may still be waiting for import.
+
+Each card shows the original cutoff in UTC. A dash marks an unknown count.
+Expand **Review actions** for evidence and suggested checks. On read, the
+server validates v1 inputs, replays the v1 rules and compares the result
+with the saved severity and findings. Unsupported versions or mismatches
+leave the run reference visible and withhold unverified advice. Preserve
+the v1 evaluator when introducing new rule versions so historical reports
+remain readable.

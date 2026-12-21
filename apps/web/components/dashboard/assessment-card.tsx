@@ -1,0 +1,83 @@
+import Link from "next/link";
+import { GitCommitHorizontal, Workflow } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
+import type { AssessmentItem } from "@/lib/dal/assessments";
+import { formatCommitSha, formatDateTime } from "@/lib/formatters";
+
+const titles = {
+  CI_WORKFLOW_CHANGED: "CI workflow changed",
+  DEPENDENCY_FILE_CHANGED: "Dependency file changed",
+  LARGE_CHURN: "Large change",
+  INCOMPLETE_EVIDENCE: "Incomplete evidence",
+};
+const labels = { low: "Low", medium: "Medium", unknown: "Unknown" };
+const fields = { coverage: "Coverage", ci: "CI files", dependencies: "Dependencies", churn: "Churn" };
+
+export function AssessmentCard({ item }: { item: AssessmentItem }) {
+  const { repository, report, cutoff, githubRunId, headSha, pullNumber } = item;
+  const history = new URLSearchParams({ repository: repository.id, q: githubRunId });
+  const commit = new URLSearchParams({ repository: repository.id, q: headSha });
+  const link = "inline-flex items-center gap-1.5 hover:text-primary hover:underline focus-visible:outline-ring";
+  return (
+    <Card>
+      <CardContent className="space-y-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="break-all font-heading text-base font-semibold">{repository.fullName}</h2>
+          <Badge variant="outline">{pullNumber ? "PR #" + pullNumber :
+            item.trigger === "push" ? "Push" : "Pull request"}</Badge>
+          <time dateTime={cutoff.toISOString()} className="text-xs text-muted-foreground sm:ml-auto">
+            {formatDateTime(cutoff)}
+          </time>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-muted-foreground">
+          <Link className={link} href={"/dashboard/ci-history?" + history}>
+            <Workflow aria-hidden className="size-4" /> Run #{githubRunId}
+          </Link>
+          <Link className={link} href={"/dashboard/ci-history?" + commit} title={headSha}>
+            <GitCommitHorizontal aria-hidden className="size-4" />
+            <code>{formatCommitSha(headSha)}</code>
+          </Link>
+        </div>
+        {report ? (
+          <>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg bg-muted/50 px-3 py-2.5">
+              <Badge variant="outline" className={report.severity === "medium" ? "text-warning" :
+                report.severity === "low" ? "text-success" : "text-muted-foreground"}>
+                {labels[report.severity]} severity
+              </Badge>
+              <span>Evidence {report.evidence.coverage}</span>
+              <span>Files changed <b className="font-mono">{report.filesChanged ?? "—"}</b></span>
+              <span>Churn <b className="font-mono">{report.evidence.churn ?? "—"}</b></span>
+            </div>
+            {report.findings.length === 0 ? (
+              <p>No review rules matched the available evidence.</p>
+            ) : (
+              <details>
+                <summary className="cursor-pointer font-medium text-primary focus-visible:outline-ring">
+                  {report.findings.length === 1 ? titles[report.findings[0].id] :
+                    report.findings.length + " findings"} · Review actions
+                </summary>
+                <ul className="mt-3 divide-y">
+                  {report.findings.map(finding => (
+                    <li key={finding.id} className="space-y-1.5 py-3">
+                      <h3 className="font-medium">{titles[finding.id]}</h3>
+                      <p className="text-muted-foreground">{finding.explanation}</p>
+                      <p>{finding.action}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {finding.evidence.map(key => fields[key] + " " + (report.evidence[key] ?? "unknown")).join(" · ")}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-xs text-muted-foreground">Pre-run rules v{report.ruleVersion} · Feature schema v{report.schemaVersion}</p>
+              </details>
+            )}
+          </>
+        ) : (
+          <p className="text-muted-foreground">Assessment details unavailable. The saved findings could not be verified.</p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
