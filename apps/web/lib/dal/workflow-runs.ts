@@ -203,12 +203,11 @@ export const getWorkflowRunStats = cache(
             inProgress: 0,
             queued: 0,
             completed: 0,
+            withConclusion: 0,
             successRate: null,
             averageDurationMs:
                 durationRows[0]?.averageDurationMs ?? null,
         };
-
-        let completedWithConclusion = 0;
 
         for (const group of groups) {
             const count = group._count._all;
@@ -227,7 +226,7 @@ export const getWorkflowRunStats = cache(
                 stats.completed += count;
 
                 if (group.conclusion !== null) {
-                    completedWithConclusion += count;
+                    stats.withConclusion += count;
                 }
 
                 if (group.conclusion === "SUCCESS") {
@@ -241,11 +240,11 @@ export const getWorkflowRunStats = cache(
         }
 
         stats.successRate =
-            completedWithConclusion > 0
+            stats.withConclusion > 0
                 ? Number(
                       (
                           (stats.successful /
-                              completedWithConclusion) *
+                              stats.withConclusion) *
                           100
                       ).toFixed(1)
                   )

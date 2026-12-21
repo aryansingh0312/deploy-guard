@@ -20,9 +20,9 @@ export function PullRequestStats({
     return (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <MetricCard
-                title="Total pull requests"
+                title="Recorded pull requests"
                 value={String(stats.total)}
-                description="Across connected repositories"
+                description="Across saved repositories"
                 icon={Layers}
             />
 

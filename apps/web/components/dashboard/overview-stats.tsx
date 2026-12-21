@@ -19,23 +19,24 @@ export function OverviewStats({
     return (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <MetricCard
-                title="Repositories"
+                title="Saved repositories"
                 value={String(stats.repositories)}
-                description="Saved in this workspace"
+                description={`${stats.connected} connected to GitHub`}
                 icon={GitBranch}
             />
 
             <MetricCard
                 title="Open pull requests"
                 value={stats.openPullRequests ?? "—"}
-                description={stats.prIncomplete ? "History incomplete" : "Awaiting review or merge"}
+                description={stats.prIncomplete ? "Partial history" : "From recorded pull requests"}
                 icon={GitPullRequest}
             />
 
             <MetricCard
-                title="CI workflow runs"
+                title="CI attempts"
                 value={stats.workflowRuns ?? "—"}
-                description={stats.ciIncomplete ? "History incomplete" : "Recorded workflow attempts"}
+                description={stats.workflowRuns === null ? "History incomplete" :
+                    `${stats.failed} failed${stats.ciIncomplete ? " · Partial history" : " · All recorded attempts"}`}
                 icon={Workflow}
             />
 
@@ -48,8 +49,8 @@ export function OverviewStats({
                 }
                 description={
                     stats.ciSuccessRate === null
-                        ? "No completed runs recorded"
-                        : "Based on recorded runs"
+                        ? "No completed outcomes recorded"
+                        : `${stats.successful} of ${stats.withConclusion} recorded outcomes passed`
                 }
                 icon={Activity}
             />

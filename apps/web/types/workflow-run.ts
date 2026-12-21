@@ -46,6 +46,7 @@ export interface WorkflowRunStats {
     inProgress: number;
     queued: number;
     completed: number;
+    withConclusion: number;
     successRate: number | null;
     averageDurationMs: number | null;
 }

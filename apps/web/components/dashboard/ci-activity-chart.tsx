@@ -44,7 +44,7 @@ export function CIActivityChart({
                 </h2>
 
                 <p className="mt-1 text-sm text-muted-foreground">
-                    Workflow outcomes over the last seven days (UTC).
+                    Recorded outcomes by start date over seven days (UTC). If the start is unknown, we use the run creation date.
                 </p>
             </div>
 
@@ -117,9 +117,28 @@ export function CIActivityChart({
                 </ResponsiveContainer>
             </div>}
 
+            {hasActivity && (
+                <details className="mt-3 text-xs">
+                    <summary className="cursor-pointer text-muted-foreground">Daily counts</summary>
+                    <table className="mt-2 w-full text-right tabular-nums">
+                        <caption className="sr-only">Daily recorded workflow outcomes in UTC</caption>
+                        <thead>
+                            <tr><th className="text-left">Date</th><th>Passed</th><th>Failed</th><th>Other</th></tr>
+                        </thead>
+                        <tbody>
+                            {data.map(day => (
+                                <tr key={day.date} className="border-t">
+                                    <th scope="row" className="py-1.5 text-left">{formatDate(day.date)}</th>
+                                    <td>{day.passed}</td><td>{day.failed}</td><td>{day.other}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </details>
+            )}
             {!hasActivity && (
                 <p className="mt-3 text-center text-xs text-muted-foreground">
-                    No completed workflow activity recorded.
+                    No completed attempts with a recorded outcome in this seven-day window.
                 </p>
             )}
         </section>

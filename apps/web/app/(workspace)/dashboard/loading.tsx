@@ -28,6 +28,8 @@ export default function DashboardLoading() {
                 ))}
             </div>
 
+            {/* History coverage */}
+            <Skeleton className="h-36 w-full rounded-xl" />
             {/* CI activity chart */}
             <div className="space-y-4 rounded-xl border bg-card p-6">
                 <Skeleton className="h-6 w-32" />
@@ -35,11 +37,10 @@ export default function DashboardLoading() {
                 <Skeleton className="h-[300px] w-full rounded-lg" />
             </div>
 
-            {/* Recent assessments */}
-            <div className="space-y-4">
-                <Skeleton className="h-6 w-48" />
-                <Skeleton className="h-4 w-64 max-w-full" />
-                <Skeleton className="h-[350px] w-full rounded-xl" />
+            {/* Recent GitHub activity */}
+            <div className="grid gap-4 xl:grid-cols-2">
+                <Skeleton className="h-64 w-full rounded-xl" />
+                <Skeleton className="h-64 w-full rounded-xl" />
             </div>
         </div>
     );

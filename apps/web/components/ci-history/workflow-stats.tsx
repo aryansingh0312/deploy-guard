@@ -34,7 +34,9 @@ export function WorkflowStats({
                         ? "—"
                         : `${stats.successRate}%`
                 }
-                description="Successful completed attempts"
+                description={stats.withConclusion
+                    ? `${stats.successful} of ${stats.withConclusion} recorded outcomes passed`
+                    : "No completed outcomes recorded"}
                 icon={Activity}
                 valueClassName="text-emerald-600 dark:text-emerald-400"
             />
@@ -50,7 +52,9 @@ export function WorkflowStats({
             <MetricCard
                 title="Avg. duration"
                 value={formatDuration(stats.averageDurationMs)}
-                description="Completed runs with valid timestamps"
+                description={stats.averageDurationMs === null
+                    ? "No verified start and finish times"
+                    : "Completed attempts with both timestamps"}
                 icon={Timer}
             />
         </div>

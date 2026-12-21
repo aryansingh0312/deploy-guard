@@ -69,7 +69,7 @@ async function PullRequestsContent({
     const repositoryOptions = repositories.map(
         (repository) => ({
             id: repository.id,
-            name: repository.name,
+            name: repository.fullName,
         })
     );
 
@@ -96,6 +96,8 @@ async function PullRequestsContent({
 
             <PullRequestTable
                 pullRequests={result.items}
+                filtered={Boolean(search || state || repositoryId)}
+                total={result.total}
             />
 
             <Pagination

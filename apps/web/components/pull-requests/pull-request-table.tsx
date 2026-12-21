@@ -22,6 +22,8 @@ import type { PullRequestSummary } from "@/types/pull-request";
 
 interface PullRequestTableProps {
     pullRequests: PullRequestSummary[];
+    filtered: boolean;
+    total: number;
 }
 
 function formatDate(date: Date) {
@@ -35,13 +37,16 @@ function formatDate(date: Date) {
 
 export function PullRequestTable({
     pullRequests,
+    filtered,
+    total,
 }: PullRequestTableProps) {
     if (pullRequests.length === 0) {
         return (
             <EmptyState
                 icon={GitPullRequest}
-                title="No pull requests found"
-                description="No pull requests match your current filters. Try changing your filters or connecting a GitHub repository."
+                title={filtered ? "No matching pull requests" : "No pull requests recorded"}
+                description={filtered ? "Change or reset the table filters. The summary covers the workspace."
+                    : "Sync a repository with pull requests or open a PR on a connected repository."}
             />
         );
     }
@@ -54,7 +59,7 @@ export function PullRequestTable({
                 </h2>
 
                 <p className="mt-1 text-sm text-muted-foreground">
-                    Code changes across your connected repositories.
+                    {total} {total === 1 ? "pull request" : "pull requests"} · Filters apply to this table only.
                 </p>
             </div>
 

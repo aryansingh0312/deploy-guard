@@ -81,7 +81,7 @@ async function CIHistoryContent({
     const repositoryOptions = repositories.map(
         (repository) => ({
             id: repository.id,
-            name: repository.name,
+            name: repository.fullName,
         })
     );
 
@@ -117,7 +117,8 @@ async function CIHistoryContent({
                 filters={filters}
             />
 
-            <WorkflowTable runs={result.items} />
+            <WorkflowTable runs={result.items} filtered={Boolean(search || repositoryId || status || conclusion)}
+                total={result.total} />
 
             <Pagination
                 page={result.page}

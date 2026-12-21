@@ -31,17 +31,22 @@ import type {
 
 interface WorkflowTableProps {
     runs: WorkflowRunSummary[];
+    filtered: boolean;
+    total: number;
 }
 
 export function WorkflowTable({
     runs,
+    filtered,
+    total,
 }: WorkflowTableProps) {
     if (runs.length === 0) {
         return (
             <EmptyState
                 icon={Workflow}
-                title="No workflow runs found"
-                description="Try changing your filters or connect a GitHub repository to start monitoring workflow executions."
+                title={filtered ? "No matching attempts" : "No workflow attempts recorded"}
+                description={filtered ? "Change or reset the table filters. The summary covers the workspace."
+                    : "Connect and sync a repository with GitHub Actions history to see its recorded attempts."}
             />
         );
     }
@@ -54,7 +59,7 @@ export function WorkflowTable({
                 </h2>
 
                 <p className="mt-1 text-sm text-muted-foreground">
-                    Monitor CI attempts across connected repositories.
+                    {total} {total === 1 ? "attempt" : "attempts"} · Filters apply to this table only.
                 </p>
             </div>
 

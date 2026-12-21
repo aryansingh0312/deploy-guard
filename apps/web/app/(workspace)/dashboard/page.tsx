@@ -5,7 +5,9 @@ import { Suspense } from "react";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { OverviewStats } from "@/components/dashboard/overview-stats";
 import { CIActivityChart } from "@/components/dashboard/ci-activity-chart";
-import { RecentAssessments } from "@/components/dashboard/recent-assessments";
+import { HistoryCoverage, RecentGitHubActivity } from "@/components/dashboard/github-activity";
+import { getPullRequests } from "@/lib/dal/pull-requests";
+import { getWorkflowRuns } from "@/lib/dal/workflow-runs";
 
 import { getCurrentWorkspace } from "@/lib/dal/workspaces";
 import {
@@ -22,9 +24,11 @@ export const metadata: Metadata = {
 async function DashboardContent() {
     const workspace = await getCurrentWorkspace();
 
-    const [stats, ciActivity] = await Promise.all([
+    const [stats, ciActivity, pulls, runs] = await Promise.all([
         getDashboardStats(workspace.id),
         getCIActivity(workspace.id),
+        getPullRequests(workspace.id, { pageSize: 4 }),
+        getWorkflowRuns(workspace.id, { pageSize: 4 }),
     ]);
 
     return (
@@ -35,10 +39,11 @@ async function DashboardContent() {
             />
 
             <OverviewStats stats={stats} />
+            <HistoryCoverage stats={stats} />
 
             <CIActivityChart data={ciActivity} />
 
-            <RecentAssessments />
+            <RecentGitHubActivity runs={runs.items} pulls={pulls.items} />
         </div>
     );
 }

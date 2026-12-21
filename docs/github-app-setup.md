@@ -93,7 +93,7 @@ As an owner or admin, open **Repositories** and choose **Sync repository** on an
 
 Check both sync dates. A successful empty import displays zero when there are no stored records. If one history fails, its previous data and success date remain. Check installation access and permissions before retrying. Wait for the rate limit to reset if prompted.
 
-The run list supplies creation and update times. An update can occur after completion, so imported runs without a known completion time stay out of duration and completion-based activity calculations.
+The run list supplies creation and update times. An update can occur after completion, so imported runs without a known completion time stay out of duration calculations. Their recorded outcomes still contribute to the activity chart.
 
 ## History ordering (K2)
 
@@ -183,6 +183,14 @@ pnpm --filter web webhooks:cleanup <workspace-slug>
 Replace the placeholder with the actual slug. Append `--apply` only for an intentional deletion. Each invocation selects up to 100 processed, failed, stale or cancelled receipts last updated more than 30 days ago. The delete rechecks eligibility to protect newly queued work. No automatic purge is scheduled. Pending and processing deliveries, imported history and sync jobs are preserved.
 
 Deleting a receipt also removes its delivery ID from deduplication. An old redelivery can then be admitted again. GitHub access checks and history version checks still apply.
+
+## Read the dashboard (K8)
+
+The overview includes retained records from saved repositories. The connected count includes only active GitHub bindings. The PR and CI sync dates show the latest successful manual import of each kind across the workspace. The fractions count saved repositories with a successful import. The webhook date comes from the most recent retained, processed PR or workflow delivery. An installation check never advances these dates.
+
+The success rate divides successful attempts by all completed attempts with a recorded conclusion. Cancelled and skipped attempts count in that denominator and appear under Other in the chart. Only the FAILURE conclusion counts as failed. The chart groups outcomes by UTC start date, falling back to run creation when the start is unknown. It covers today and the preceding six UTC days. The summary covers all stored history. Expand **Daily counts** to inspect the chart values.
+
+Select a recent workflow or PR to open a repository-scoped search in the corresponding history table. Filters affect the table only. Workflow searches include attempts sharing the same run ID. If the table is empty, clear filters before checking the repository's sync dates.
 
 ## GitHub references
 

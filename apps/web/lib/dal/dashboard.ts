@@ -4,6 +4,7 @@ import "server-only";
 import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 import { requireWorkspacePermission } from "@/lib/dal/workspaces";
+import { getWorkflowRunStats } from "@/lib/dal/workflow-runs";
 
 import type {
     DashboardStats,
@@ -20,13 +21,14 @@ export const getDashboardStats = cache(
         const [
             coverage,
             openPullRequests,
-            workflowRuns,
-            completedRuns,
-            successfulRuns,
+            runs,
+            connected,
+            webhook,
         ] = await Promise.all([
             prisma.repository.aggregate({
                 where: { workspaceId },
                 _count: { _all: true, pullRequestsSyncedAt: true, workflowRunsSyncedAt: true },
+                _max: { pullRequestsSyncedAt: true, workflowRunsSyncedAt: true },
             }),
 
             prisma.pullRequest.count({
@@ -36,49 +38,41 @@ export const getDashboardStats = cache(
                 },
             }),
 
-            prisma.workflowRun.count({
-                where: {
-                    repository: { workspaceId },
-                },
+            getWorkflowRunStats(workspaceId),
+            prisma.repository.count({
+                where: { workspaceId, githubInstallation: { status: "ACTIVE" } },
             }),
-
-            prisma.workflowRun.count({
+            prisma.webhookDelivery.findFirst({
                 where: {
-                    status: "COMPLETED",
-                    conclusion: { not: null },
+                    status: "PROCESSED",
+                    event: { in: ["pull_request", "workflow_run"] },
+                    installation: { workspaceId },
                     repository: { workspaceId },
                 },
-            }),
-
-            prisma.workflowRun.count({
-                where: {
-                    status: "COMPLETED",
-                    conclusion: "SUCCESS",
-                    repository: { workspaceId },
-                },
+                orderBy: { updatedAt: "desc" },
+                select: { updatedAt: true },
             }),
         ]);
-
-        const ciSuccessRate =
-            completedRuns > 0
-                ? Number(
-                    (
-                        (successfulRuns / completedRuns) *
-                        100
-                    ).toFixed(1)
-                )
-                : null;
 
         const repositories = coverage._count._all;
         const prIncomplete = coverage._count.pullRequestsSyncedAt < repositories;
         const ciIncomplete = coverage._count.workflowRunsSyncedAt < repositories;
         return {
             repositories,
+            connected,
+            prImports: coverage._count.pullRequestsSyncedAt,
+            ciImports: coverage._count.workflowRunsSyncedAt,
+            lastPrSync: coverage._max.pullRequestsSyncedAt,
+            lastCiSync: coverage._max.workflowRunsSyncedAt,
+            lastWebhook: webhook?.updatedAt ?? null,
+            successful: runs.successful,
+            failed: runs.failed,
+            withConclusion: runs.withConclusion,
             prIncomplete,
             ciIncomplete,
             openPullRequests: prIncomplete && !openPullRequests ? null : openPullRequests,
-            workflowRuns: ciIncomplete && !workflowRuns ? null : workflowRuns,
-            ciSuccessRate,
+            workflowRuns: ciIncomplete && !runs.total ? null : runs.total,
+            ciSuccessRate: runs.successRate,
         };
     }
 );
@@ -114,41 +108,21 @@ export const getCIActivity = cache(
             });
         }
 
-        const runs = await prisma.workflowRun.findMany({
-            where: {
-                repository: { workspaceId },
-                status: "COMPLETED",
-                conclusion: { not: null },
-                completedAt: {
-                    gte: startDate,
-                    lte: now,
-                },
-            },
-            select: {
-                completedAt: true,
-                conclusion: true,
-            },
-        });
-
-        for (const run of runs) {
-            if (!run.completedAt) continue;
-
-            const key = run.completedAt
-                .toISOString()
-                .slice(0, 10);
-
-            const day = activity.get(key);
-
-            if (!day) continue;
-
-            if (run.conclusion === "SUCCESS") {
-                day.passed++;
-            } else if (run.conclusion === "FAILURE") {
-                day.failed++;
-            } else {
-                day.other++;
-            }
-        }
+        // Prisma stores UTC timestamps without time zones. Group in PostgreSQL
+        // so even high-volume workspaces return at most seven rows.
+        const days = await prisma.$queryRaw<CIActivityPoint[]>`
+            SELECT to_char(COALESCE(w."startedAt", w."createdAt"), 'YYYY-MM-DD') AS date,
+                COUNT(*) FILTER (WHERE w.conclusion = 'SUCCESS')::int AS passed,
+                COUNT(*) FILTER (WHERE w.conclusion = 'FAILURE')::int AS failed,
+                COUNT(*) FILTER (WHERE w.conclusion NOT IN ('SUCCESS', 'FAILURE'))::int AS other
+            FROM "WorkflowRun" w
+            JOIN "Repository" r ON r.id = w."repositoryId"
+            WHERE r."workspaceId" = ${workspaceId}
+              AND w.status = 'COMPLETED' AND w.conclusion IS NOT NULL
+              AND COALESCE(w."startedAt", w."createdAt") BETWEEN ${startDate}::timestamp AND ${now}::timestamp
+            GROUP BY 1
+        `;
+        for (const day of days) activity.set(day.date, day);
 
         return Array.from(activity.values());
     }
