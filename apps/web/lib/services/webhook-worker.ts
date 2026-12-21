@@ -1,5 +1,8 @@
 import "server-only";
 
+import { z } from "zod";
+import { classifyFiles } from "@/lib/ci/features";
+import { readPullChanges, changeReadFailure } from "@/lib/github/changes";
 import { prisma } from "@/lib/prisma";
 import { deliveryAccess, GitHubApiError } from "@/lib/github/client";
 import { readPullRequest, readWorkflowAttempt } from "@/lib/github/history";
@@ -8,6 +11,13 @@ import { recordShadowOutcome, smokeRepository } from "@/lib/dal/shadow";
 import type { Prisma } from "@/generated/prisma/client";
 
 const maxAttempts = 3;
+const completedFirst = z.object({
+  repository: z.object({ id: z.int().positive().transform(String) }),
+  workflow_id: z.int().positive().transform(String),
+  run_attempt: z.literal(1), status: z.literal("completed"),
+  head_sha: z.string().regex(/^[a-f0-9]{40}$/),
+  event: z.enum(["pull_request", "push"]),
+});
 
 // Each claim increments a generation number. A crashed worker loses its right
 // to commit when its lease expires, even if another worker has already started.
@@ -34,6 +44,7 @@ async function claim() {
       data: { attempts: { increment: 1 }, status: "PROCESSING", failureCode: null,
         availableAt: new Date(Date.now() + 300_000) },
       select: { deliveryId: true, attempts: true, repositoryId: true, installationId: true,
+        action: true, pullHeadSha: true, pullBaseSha: true, pullFiles: true, pullAdditions: true, pullDeletions: true,
         event: true, pullNumber: true, resourceId: true, runAttempt: true, githubUpdatedAt: true, manualRetries: true },
     });
   });
@@ -76,6 +87,11 @@ async function processDelivery(job: Job) {
     if (job.githubUpdatedAt && (!snapshot.githubUpdatedAt || snapshot.githubUpdatedAt < job.githubUpdatedAt)) {
       throw retry();
     }
+    // Read outside the transaction. Optional file evidence must never block ordinary PR history.
+    const changes = pull && job.pullBaseSha && job.pullHeadSha === pull.headSha &&
+      ["opened", "reopened", "synchronize", "ready_for_review"].includes(job.action)
+      ? await readPullChanges(access.reader.read, pull).catch(changeReadFailure) : null;
+    const verified = attempt && completedFirst.safeParse(attempt.provider).data;
     await prisma.$transaction(async tx => {
       const active = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM "GitHubInstallation" WHERE id = ${binding.id}
@@ -90,6 +106,24 @@ async function processDelivery(job: Job) {
       });
       if (!current.count) throw retry();
       await saveHistory(tx, repositoryId, pull ? [pull] : [], run ? [run] : []);
+      if (pull && changes && changes.status !== "unavailable" &&
+          changes.baseSha === job.pullBaseSha && changes.headSha === job.pullHeadSha &&
+          changes.totalFiles === job.pullFiles && changes.additions === job.pullAdditions &&
+          changes.deletions === job.pullDeletions) {
+        await tx.pullEvidence.createMany({ skipDuplicates: true, data: [{
+          repositoryId, installationId, deliveryId: job.deliveryId, githubId: pull.githubId, number: pull.number,
+          baseSha: changes.baseSha, headSha: changes.headSha, schemaVersion: 1, coverage: changes.status,
+          totalFiles: changes.totalFiles, additions: changes.additions, deletions: changes.deletions,
+          ...classifyFiles(changes),
+        }] });
+      }
+      if (verified && verified.repository.id === access.githubId && run &&
+          (run.conclusion === "SUCCESS" || run.conclusion === "FAILURE")) {
+        await tx.workflowEvidence.createMany({ skipDuplicates: true, data: [{
+          repositoryId, installationId, githubRunId: run.githubRunId, workflowId: verified.workflow_id,
+          headSha: run.headSha, conclusion: run.conclusion,
+        }] });
+      }
       await finish(tx, job, "PROCESSED");
     });
     // Diagnostics cannot roll back normal sync or consume a webhook retry.

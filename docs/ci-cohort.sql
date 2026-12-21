@@ -33,6 +33,12 @@ SELECT CURRENT_TIMESTAMP AS audited,
   count(ci) AS known_ci, count(dependencies) AS known_dependencies,
   count(tests) AS known_tests, count(config) AS known_config,
   count("priorRuns") AS known_volume, count("failureRate") AS known_rate,
+  count(*) FILTER (WHERE coverage = 'complete' AND ci IS NOT NULL
+    AND dependencies IS NOT NULL AND tests IS NOT NULL AND config IS NOT NULL) AS classified_changes,
+  count(*) FILTER (WHERE coverage = 'complete' AND ci IS NOT NULL
+    AND dependencies IS NOT NULL AND tests IS NOT NULL AND config IS NOT NULL
+    AND "filesChanged" IS NOT NULL AND additions IS NOT NULL AND deletions IS NOT NULL
+    AND churn IS NOT NULL AND "priorRuns" IS NOT NULL AND "failureRate" IS NOT NULL) AS all_features_known,
   trigger, coverage
 FROM observations
 GROUP BY GROUPING SETS ((), (trigger, coverage))

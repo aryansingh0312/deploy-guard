@@ -159,6 +159,29 @@ contribute to timing only. Keep assessments with unknown severity in timing
 counts even though they may have no actionable features. Do not infer
 classifier performance or use these measurements as pre-run features.
 
+## M1.3 prospective coverage
+
+Migration 15 starts a new collection window. The [intake rules](ci-prediction.md#m13-prospective-evidence)
+keep exact-revision file summaries and verified first-attempt history.
+The cohort audit now counts fully classified changes and rows with every
+v1 feature known. These counts describe input availability, independent of
+the timing and label checks required for evaluation.
+
+On December 22, 2026 IST, [draft PR 2](https://github.com/aryansingh0312/deploy-guard/pull/2)
+exercised the same head and base twice. Both runs succeeded.
+
+| Event | Evidence at cutoff | Prior binary attempts | Rule result | Shadow lead |
+| --- | --- | ---: | --- | ---: |
+| Open | Partial, file summary recorded 3.892 s later | Unknown | Incomplete evidence | 1.480 s |
+| Reopen | Complete, workflow file touched | 1 success | Medium review priority | 1.732 s |
+
+Before the M1.3 push, one of nine snapshots had all features available.
+Two PR snapshots had partial evidence and six pushes lacked file evidence.
+The reopened run deliberately reused the same change. These two runs must
+stay together in any split. This experiment establishes revision reuse and
+cutoff isolation only. It does not establish first-open coverage, independent
+samples, a useful failure rate or model performance. Training remains deferred.
+
 ## External source screening
 
 Reviewed publication and registry metadata on 2026-12-22 IST. No bulk files,

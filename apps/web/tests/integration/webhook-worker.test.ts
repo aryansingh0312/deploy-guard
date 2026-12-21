@@ -72,6 +72,67 @@ async function shadowRequest() {
   return send("workflow_run", { action: "requested", workflow_run, repository: smoke });
 }
 
+const revision = { ...pr, head: { ...pr.head, sha: first.head_sha },
+  base: { ...pr.base, sha: "b".repeat(40) } };
+const file = { filename: ".github/workflows/build.yml", status: "modified",
+  additions: 2, deletions: 1, patch: "private patch" };
+
+async function requestReview(id: number, linked = revision) {
+  return send("workflow_run", { action: "requested", repository: repo, workflow_run: {
+    ...first, repository: repo, id, event: "pull_request", status: "queued",
+    conclusion: null, pull_requests: [linked],
+  } });
+}
+
+it("uses only committed exact-revision flags and never backfills the earlier request", async () => {
+  const origin = await send("pull_request", { ...pullEvent, pull_request: revision });
+  await requestReview(70);
+  grant();
+  respond(revision, revision, [file], revision);
+  await processNextWebhook();
+  const evidence = await prisma.pullEvidence.findFirstOrThrow();
+  expect(evidence).toMatchObject({ ...origin, ci: true, dependencies: false, coverage: "complete" });
+  expect(JSON.stringify(evidence)).not.toContain(file.filename);
+  expect(JSON.stringify(evidence)).not.toContain(file.patch);
+  await requestReview(71);
+  await requestReview(72, { ...revision, base: { ...revision.base, sha: "c".repeat(40) } });
+  const snapshots = await prisma.featureSnapshot.findMany({
+    orderBy: { githubRunId: "asc" }, include: { assessment: true },
+  });
+  expect(snapshots).toMatchObject([
+    { githubRunId: "70", coverage: "partial", ci: null },
+    { githubRunId: "71", coverage: "complete", ci: true, evidenceDelivery: origin.deliveryId,
+      assessment: { severity: "medium" } },
+    { githubRunId: "72", coverage: "unavailable", ci: null },
+  ]);
+  await expect(prisma.pullEvidence.update({ where: origin, data: { ci: false } })).rejects.toThrow();
+});
+
+it("preserves PR sync when pagination races a branch update", async () => {
+  const where = await send("pull_request", { ...pullEvent, pull_request: revision });
+  grant();
+  respond(revision, revision, [file], { ...revision, head: { ...revision.head, sha: "d".repeat(40) } });
+  await processNextWebhook();
+  expect(await prisma.webhookDelivery.findUniqueOrThrow({ where })).toMatchObject({ status: "PROCESSED" });
+  expect(await prisma.pullEvidence.count()).toBe(0);
+  expect(await prisma.pullRequest.count()).toBe(1);
+});
+
+it("counts verified first attempts once, excluding other workflows, reruns and nonbinary outcomes", async () => {
+  for (const fields of [{ id: 61 }, { id: 61 }, { id: 62, conclusion: "failure" },
+    { id: 63, workflow_id: 99 }, { id: 64, run_attempt: 2 }, { id: 65, conclusion: "cancelled" }]) {
+    const result = { ...first, repository: repo, ...fields };
+    await send("workflow_run", { action: "completed", workflow_run: result, repository: repo });
+    grant();
+    respond(result);
+    await processNextWebhook();
+  }
+  expect(await prisma.workflowEvidence.count()).toBe(3);
+  await requestReview(66);
+  const snapshot = await prisma.featureSnapshot.findFirstOrThrow();
+  expect(snapshot).toMatchObject({ priorRuns: 2, failureRate: 0.5 });
+});
+
 it("separates committed readiness from the verified outcome and preserves both on replay", async () => {
   await prisma.repository.updateMany({ data: { fullName: smokeRepository, isPrivate: false } });
   await shadowRequest();

@@ -184,6 +184,31 @@ it("rejects future-dated PR evidence and does not convert missing history to zer
   });
 });
 
+it("excludes future, foreign-installation and target evidence from a new snapshot", async () => {
+  const { repository } = await setup();
+  const scope = { repositoryId: repository.id, installationId: "101" };
+  const future = new Date("2099-01-01T00:00:00Z");
+  const files = { ...scope, githubId: "22", number: 7, baseSha, headSha, schemaVersion: 1,
+    coverage: "complete", ci: true, tests: false, config: false, dependencies: false,
+    totalFiles: 3, additions: 400, deletions: 100 };
+  await prisma.pullEvidence.createMany({ data: [
+    { ...files, deliveryId: randomUUID(), recordedAt: future },
+    { ...files, deliveryId: randomUUID(), installationId: "999" },
+  ] });
+  const history = { ...scope, headSha, workflowId: "55", conclusion: "FAILURE" as const };
+  await prisma.workflowEvidence.createMany({ data: [
+    { ...history, githubRunId: "121", recordedAt: future },
+    { ...history, githubRunId: "122", installationId: "999" },
+    { ...history, githubRunId: "123", workflowId: "56" },
+  ] });
+  expect((await observe({ workflow_id: 56 })).status).toBe(204);
+  expect(await prisma.featureSnapshot.count()).toBe(0);
+  expect((await observe({ id: 124 })).status).toBe(204);
+  expect(await prisma.featureSnapshot.findFirstOrThrow()).toMatchObject({
+    coverage: "unavailable", ci: null, priorRuns: null, failureRate: null,
+  });
+});
+
 it("records only receipt metadata without changing repository history", async () => {
   await setup();
   const before = await prisma.repository.findMany();

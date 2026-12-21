@@ -6,11 +6,17 @@ type Scope = { workspaceId: string; repositoryId: string; workflowId: string };
 type Run = Scope & { githubRunId: string };
 type Revision = { baseSha: string; headSha: string };
 type Changes = Awaited<ReturnType<typeof collectPullChanges>>;
+type FileChanges = Exclude<Changes, { status: "unavailable" }>;
+type RecordedChanges = Revision & {
+  status: "complete" | "partial";
+  totalFiles: number; additions: number; deletions: number; observedAt: Date;
+  flags: ReturnType<typeof classifyFiles>;
+};
 
 // Internal input only. The authorized caller must verify the run-to-PR association.
 export type FeatureInput = {
   target: Run & { cutoff: Date; revision: Revision | null };
-  change: (Run & { visibleAt: Date | null; data: Changes }) | null;
+  change: (Run & { visibleAt: Date | null; data: Changes | RecordedChanges }) | null;
   history: readonly (Run & {
     attempt: number;
     finalizedAt: Date | null;
@@ -31,6 +37,18 @@ const categories = {
   dependencies: /(^|\/)(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|requirements\.txt|pyproject\.toml|poetry\.lock|go\.mod|go\.sum|Cargo\.toml|Cargo\.lock)$/,
 };
 
+export function classifyFiles(data: FileChanges) {
+  const touched = (pattern: RegExp) => {
+    const found = data.files.some(file => pattern.test(file.path) ||
+      (file.status === "renamed" && file.previousPath !== null && pattern.test(file.previousPath)));
+    return found ? true : data.status === "complete" ? false : null;
+  };
+  return {
+    tests: touched(categories.tests), ci: touched(categories.ci),
+    config: touched(categories.config), dependencies: touched(categories.dependencies),
+  };
+}
+
 function changeFeatures({ target, change }: FeatureInput) {
   const missing = {
     coverage: "unavailable", filesChanged: null, additions: null, deletions: null, churn: null,
@@ -43,18 +61,12 @@ function changeFeatures({ target, change }: FeatureInput) {
       data.headSha !== target.revision.headSha ||
       !(data.observedAt <= visibleAt && visibleAt < target.cutoff)) return missing;
 
-  const touched = (pattern: RegExp) => {
-    const found = data.files.some(file => pattern.test(file.path) ||
-      (file.status === "renamed" && file.previousPath !== null && pattern.test(file.previousPath)));
-    return found ? true : data.status === "complete" ? false : null;
-  };
   const churn = data.additions + data.deletions;
   return {
     coverage: data.status, filesChanged: data.totalFiles,
     additions: data.additions, deletions: data.deletions,
     churn: Number.isSafeInteger(churn) ? churn : null,
-    tests: touched(categories.tests), ci: touched(categories.ci),
-    config: touched(categories.config), dependencies: touched(categories.dependencies),
+    ...("flags" in data ? data.flags : classifyFiles(data)),
   };
 }
 

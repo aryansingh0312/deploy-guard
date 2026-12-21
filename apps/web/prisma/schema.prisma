@@ -215,6 +215,8 @@ model Repository {
   syncJobs           RepositorySyncJob[]
   webhookDeliveries  WebhookDelivery[]
   featureSnapshots   FeatureSnapshot[]
+  pullEvidence       PullEvidence[]
+  workflowEvidence   WorkflowEvidence[]
 
   @@unique([workspaceId, githubId])
   @@index([workspaceId, githubInstallationId])
@@ -263,6 +265,45 @@ model WebhookDelivery {
   @@index([repositoryId, status, receivedAt])
   @@index([repositoryId, pullNumber, receivedAt])
   @@index([repositoryId, event, resourceId, runAttempt, githubUpdatedAt], map: "WebhookDelivery_resource_version_idx")
+}
+
+model PullEvidence {
+  deliveryId     String   @id @db.Uuid
+  repositoryId   String
+  installationId String
+  githubId       String
+  number         Int
+  baseSha        String
+  headSha        String
+  schemaVersion  Int
+  coverage       String
+  totalFiles     Int
+  additions      Int
+  deletions      Int
+  tests          Boolean?
+  ci             Boolean?
+  config         Boolean?
+  dependencies   Boolean?
+  recordedAt     DateTime @default(dbgenerated("clock_timestamp()"))
+
+  repository Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+
+  @@index([repositoryId, githubId, headSha, recordedAt])
+}
+
+model WorkflowEvidence {
+  repositoryId   String
+  installationId String
+  githubRunId    String
+  workflowId     String
+  headSha        String
+  conclusion     WorkflowConclusion
+  recordedAt     DateTime @default(dbgenerated("clock_timestamp()"))
+
+  repository Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+
+  @@id([repositoryId, githubRunId])
+  @@index([repositoryId, installationId, workflowId, recordedAt], map: "WorkflowEvidence_history_idx")
 }
 
 model FeatureSnapshot {
