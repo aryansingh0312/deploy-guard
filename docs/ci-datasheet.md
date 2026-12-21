@@ -182,11 +182,72 @@ stay together in any split. This experiment establishes revision reuse and
 cutoff isolation only. It does not establish first-open coverage, independent
 samples, a useful failure rate or model performance. Training remains deferred.
 
+## M1.4 GHALogs retrospective audit
+
+**Decision on December 22, 2026 IST.** Use this sample only for a separately
+named retrospective experiment. Keep DeployGuard's live snapshots and
+evaluation separate. No model was trained and no production cutoff was
+inferred from GitHub timestamps.
+
+The [local Python audit](../datasets/README.md) verified the 1,063,390,519-byte
+metadata archive for [Zenodo record 10154920](https://zenodo.org/records/10154920).
+See the [aggregate report](../datasets/ghalogs-summary.json) for the pinned
+checksum and counts. The archive has 580,641 JSON lines. The authors'
+published estimate of 513,000 runs uses a different unit from raw lines.
+The precise reason for the discrepancy is unverified. The screened creation
+dates span June 30 to November 14, 2023 UTC, despite the October collection
+date in registry metadata. Use row dates for chronology.
+
+| Screening outcome | Count |
+| --- | ---: |
+| Rerun rows | 15,385 |
+| Additional rows for already seen first attempts | 16,657 |
+| Conflicting first-attempt identities excluded entirely | 165 |
+| Other event types | 186,189 |
+| Nonbinary or incomplete outcomes | 3,332 |
+| Retained retrospective first attempts | 358,913 |
+| Total input lines | 580,641 |
+
+| Trigger | Success | Failure | Failure share |
+| --- | ---: | ---: | ---: |
+| Push | 159,960 | 25,389 | 13.70% |
+| Pull request | 138,941 | 34,623 | 19.95% |
+| Combined | 298,901 | 60,012 | 16.72% |
+
+The sample covers 23,730 repositories and 77,262 repository/workflow pairs.
+12,674 repositories have both labels. Among 194,863 repository/SHA groups,
+235,716 rows share their change with another retained record. A random row
+split could put the same change on both sides of evaluation. Group related
+changes and purge temporal boundary overlaps before fitting anything.
+
+**Feature compatibility.** All retained rows contained run_started_at.
+121,435 had nonempty pull_requests metadata. Neither proves what was
+available when a decision could have been issued. None supplied nonempty
+metadata keys named received_at, additions, deletions, changed_files, files,
+prior_runs or failure_rate. Preserve missingness. Do not substitute log
+insights, job results, final durations or updated_at for those features.
+
+The [authors' collection method](https://www.eurecom.fr/publication/8240/download/sec-publi-8240.pdf)
+samples recent runs and filters by log availability and size. In the archive,
+72,468 of 77,262 workflow groups have five or fewer retained observations.
+Some have more, up to 20. Reconstructed history would be sparse and
+selectively sampled. These percentages describe this archive only.
+
+For M2.1, prepare a minimal event and creation-time research table,
+keeping IDs only for joins, grouping and holdouts. Treat creation as a
+retrospective reference point. Compare against training prevalence and
+event-only baselines before deciding whether richer research is justified.
+Never infer a live deploy-risk probability from this cohort.
+
+Derived counts credit Moriconi, Durieux, Falleri, Francillon and Troncy.
+Filtering and aggregation by DeployGuard. The derived data is shared under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+
 ## External source screening
 
-Reviewed publication and registry metadata on 2026-12-22 IST. No bulk files,
-source trees, logs or individual examples were downloaded. Published counts
-describe source populations. Eligible class distributions remain unverified.
+Initial screening used publication and registry metadata. M1.4 subsequently
+downloaded only the GHALogs run metadata. The separate log archive and
+repository archive were excluded. Other candidates remain unverified at row level.
 
 | Candidate and access | Evidence and limitations | Decision |
 | --- | --- | --- |

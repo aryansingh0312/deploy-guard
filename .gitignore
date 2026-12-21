@@ -44,3 +44,9 @@ yarn-error.log*
 next-env.d.ts
 
 coverage/
+
+# Local ML inputs and Python caches
+/datasets/raw/
+__pycache__/
+*.py[cod]
+.venv/

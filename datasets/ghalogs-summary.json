@@ -1,0 +1,54 @@
+{
+  "created_months": {
+    "2023-06": 79,
+    "2023-07": 16289,
+    "2023-08": 27200,
+    "2023-09": 75132,
+    "2023-10": 90592,
+    "2023-11": 149621
+  },
+  "earliest_created": "2023-06-30T03:01:17+00:00",
+  "excluded": {
+    "conflicting_identity": 165,
+    "nonbinary_or_incomplete": 3332,
+    "other_trigger": 186189,
+    "rerun": 15385
+  },
+  "extra_identity_rows": 16657,
+  "failure_fraction": 0.167205,
+  "file_md5": "d6c83b48b14351b16766ca1f01290e87",
+  "labels": {
+    "pull_request": {
+      "failure": 34623,
+      "success": 138941
+    },
+    "push": {
+      "failure": 25389,
+      "success": 159960
+    }
+  },
+  "largest_repository_rows": 691,
+  "largest_workflow_rows": 20,
+  "latest_created": "2023-11-14T04:37:04+00:00",
+  "nonempty_metadata_fields": {
+    "additions": 0,
+    "changed_files": 0,
+    "deletions": 0,
+    "failure_rate": 0,
+    "files": 0,
+    "prior_runs": 0,
+    "pull_requests": 121435,
+    "received_at": 0,
+    "run_started_at": 358913
+  },
+  "repositories": 23730,
+  "repositories_with_both_labels": 12674,
+  "repository_shas": 194863,
+  "retrospective_rows": 358913,
+  "rows": 580641,
+  "rows_sharing_repository_sha": 235716,
+  "single_observation_workflows": 4298,
+  "source": "10.5281/zenodo.10154920",
+  "workflows": 77262,
+  "workflows_with_at_most_five": 72468
+}
