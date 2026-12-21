@@ -1,0 +1,41 @@
+name: Workspace smoke test
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  workspace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Validate workspace manifests
+        run: |
+          node <<'NODE'
+          const assert = require('node:assert/strict');
+          const { readFileSync } = require('node:fs');
+          const read = path => readFileSync(path, 'utf8');
+
+          for (const [path, scripts] of [
+            ['package.json', ['dev', 'build', 'test:ci']],
+            ['apps/web/package.json', ['dev', 'build', 'test', 'test:integration', 'webhooks:worker']],
+          ]) {
+            const pkg = JSON.parse(read(path));
+            assert.equal(pkg.private, true, path + ' must stay private');
+            if (path === 'apps/web/package.json') assert.equal(pkg.name, 'web');
+            for (const script of scripts) {
+              assert.match(pkg.scripts[script], /\S/, path + ' needs a ' + script + ' script');
+            }
+          }
+          for (const path of ['pnpm-workspace.yaml', 'pnpm-lock.yaml']) {
+            assert.ok(read(path).trim(), path + ' is empty');
+          }
+          console.log('Workspace smoke test passed.');
+          NODE
