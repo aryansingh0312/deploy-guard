@@ -1,9 +1,9 @@
 name: Workspace smoke test
 
 on:
-  push:
+  pull_request:
     branches: [main]
-  workflow_dispatch:
+    types: [opened]
 
 permissions:
   contents: read
