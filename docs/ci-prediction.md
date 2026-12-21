@@ -110,3 +110,33 @@ observedAt records collection time only. A future snapshot writer must
 establish durable visibility before T and verify the base/head association
 with the exact tested change. Calling this service after T cannot supply
 historical pre-run features for that request.
+
+## Feature schema v1
+
+The server-only extractFeatures function in apps/web/lib/ci/features.ts
+accepts typed, authorized evidence in memory. It performs no I/O. The
+caller must validate external data, verify the PR association and supply
+durable visibility times from immutable records. Never use the time of
+extraction as a substitute. The current mutable tables cannot do this.
+
+| Field | Meaning |
+| --- | --- |
+| schemaVersion | 1. Increment when changing feature semantics or path rules. |
+| coverage | complete, partial or unavailable PR file evidence |
+| filesChanged, additions, deletions | Whole PR totals, including when the file list is partial |
+| churn | Additions plus deletions, null if unknown or outside safe integer range |
+| tests, ci, config, dependencies | Path matches, including removed files and both sides of renames |
+| priorRuns | Unique eligible first attempts in the supplied workflow history |
+| failureRate | Failures divided by priorRuns, in [0, 1] |
+
+Path matches are heuristics. Examples include tests/ and *.spec.ts,
+direct GitHub Actions workflow YAML files, next.config.ts and pnpm-lock.yaml.
+A false value means no matching path in a complete list. A partial list
+can prove a match only. No file paths or patch text enter the output.
+
+Supply null history when coverage is unknown. Supply an empty array only
+for a known empty history. The former yields null volume and the latter
+zero. Both yield a null rate. Use all eligible supplied history without a
+rolling window. Conflicting eligible records for one run exclude that run.
+The caller must omit target results before extraction. The run ID check
+also rejects accidental self-inclusion.
