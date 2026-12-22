@@ -25,15 +25,56 @@ it("scopes list, count and options to the workspace, including supplied reposito
   const a = await createWorkspaceFixture("a");
   const b = await createWorkspaceFixture("b");
   await record(a.repository.id, 1, 500);
-  await record(b.repository.id, 1, 0);
+  const foreign = await record(b.repository.id, 1, 0);
+  await prisma.prediction.create({ data: {
+    snapshotId: foreign.id, evaluationAttempt: 1, status: "ERROR", reason: "timeout",
+  } });
   authenticateAs(a.user);
   const result = await getAssessments(a.workspace.id);
   expect(result.repositories).toEqual([{ id: a.repository.id, fullName: a.repository.fullName }]);
   expect(result.total).toBe(1);
   expect(result.items[0].report?.severity).toBe("medium");
+  expect(result.items[0].prediction).toBeNull();
   expect(JSON.stringify(result)).not.toContain("requestDelivery");
   expect((await getAssessments(a.workspace.id, { repository: b.repository.id })).total).toBe(0);
   await expect(getAssessments(b.workspace.id)).rejects.toThrow();
+});
+
+it("displays the highest ML attempt per snapshot separately from rule evidence", async () => {
+  const { user, workspace, repository } = await createWorkspaceFixture("prediction-cards");
+  authenticateAs(user);
+  const older = await record(repository.id, 1, 500);
+  const newer = await record(repository.id, 2, 500);
+  await record(repository.id, 3, 500);
+  const recordedAt = new Date("2026-12-22T09:00:00Z");
+  await prisma.prediction.createMany({ data: [
+    { snapshotId: older.id, evaluationAttempt: 2, status: "UNAVAILABLE", reason: "no_eligible_model", recordedAt },
+    { snapshotId: older.id, evaluationAttempt: 1, status: "ERROR", reason: "timeout",
+      recordedAt: new Date(recordedAt.getTime() + 1000) },
+    { snapshotId: newer.id, evaluationAttempt: 1, status: "ERROR", reason: "unreachable", recordedAt },
+  ] });
+  const result = await getAssessments(workspace.id, { severity: "medium" });
+  expect(result.total).toBe(3);
+  const [missing, failed, unavailable] = result.items.map(item =>
+    renderToStaticMarkup(createElement(AssessmentCard, { item })));
+  expect(missing).toContain("No attempt recorded");
+  expect(missing).not.toContain("ML attempt");
+  expect(failed).toContain("Check failed");
+  expect(failed).toContain("could not be reached");
+  expect(failed).toContain("Review actions");
+  expect(unavailable).toContain("ML attempt 2");
+  expect(unavailable).toContain(recordedAt.toISOString());
+  expect(unavailable).toContain("No model is approved");
+  expect(unavailable).not.toContain("timed out");
+  for (const card of [missing, failed, unavailable]) {
+    expect(card).toContain("Medium severity");
+    expect(card).toContain("ML prediction");
+  }
+  expect(result.items.map(item => item.prediction)).toEqual([
+    null,
+    { attempt: 1, recordedAt, label: "Check failed", message: "The prediction service could not be reached." },
+    { attempt: 2, recordedAt, label: "Unavailable", message: "No model is approved for live predictions." },
+  ]);
 });
 
 it("orders and paginates matching severity, clamping oversized pages", async () => {

@@ -15,7 +15,7 @@ const labels = { low: "Low", medium: "Medium", unknown: "Unknown" };
 const fields = { coverage: "Coverage", ci: "CI files", dependencies: "Dependencies", churn: "Churn" };
 
 export function AssessmentCard({ item }: { item: AssessmentItem }) {
-  const { repository, report, cutoff, githubRunId, headSha, pullNumber } = item;
+  const { repository, report, cutoff, githubRunId, headSha, pullNumber, prediction } = item;
   const history = new URLSearchParams({ repository: repository.id, q: githubRunId });
   const commit = new URLSearchParams({ repository: repository.id, q: headSha });
   const link = "inline-flex items-center gap-1.5 hover:text-primary hover:underline focus-visible:outline-ring";
@@ -77,6 +77,21 @@ export function AssessmentCard({ item }: { item: AssessmentItem }) {
         ) : (
           <p className="text-muted-foreground">Assessment details unavailable. The saved findings could not be verified.</p>
         )}
+        <section aria-label="ML prediction" className="space-y-1.5 border-t pt-3 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="font-medium">ML prediction</h3>
+            <Badge variant="outline">{prediction?.label ?? "No attempt recorded"}</Badge>
+            {prediction && (
+              <span className="text-xs text-muted-foreground sm:ml-auto">
+                ML attempt {prediction.attempt} · Recorded{" "}
+                <time dateTime={prediction.recordedAt.toISOString()}>
+                  {formatDateTime(prediction.recordedAt)}
+                </time>
+              </span>
+            )}
+          </div>
+          {prediction && <p className="text-muted-foreground">{prediction.message}</p>}
+        </section>
       </CardContent>
     </Card>
   );

@@ -29,7 +29,7 @@ async function Content({ searchParams }: Props) {
   return (
     <div className="space-y-6">
       <PageHeader title="Risk assessments"
-        description="Review CI changes using evidence available at the request cutoff. Rule-based severity helps prioritize review. Unknown means the evidence was incomplete." />
+        description="Severity comes from review rules applied at the request cutoff. Unknown means the evidence was incomplete. ML prediction status is shown separately." />
       <Form action={route} key={JSON.stringify([repositoryId, severity])}
         className="flex flex-col gap-3 rounded-xl border bg-card p-4 sm:flex-row sm:items-end">
         <label className="min-w-0 flex-1 space-y-2 text-sm font-medium">

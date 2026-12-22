@@ -5,9 +5,40 @@ import { z } from "zod";
 import { assessPreRun } from "@/lib/ci/rules";
 import { requireWorkspacePermission } from "@/lib/dal/workspaces";
 import { prisma } from "@/lib/prisma";
+import type { predictionResult } from "@/lib/services/ml-client";
 import { getSingleParam, parsePage, type SearchParams } from "@/lib/search-params";
 
 const severity = z.enum(["low", "medium", "unknown"]);
+type Result = z.infer<typeof predictionResult>;
+const unavailable = {
+  no_eligible_model: "No model is approved for live predictions.",
+  unsupported_schema: "The model service does not support this feature version.",
+  unsupported_attempt: "The model service does not support this workflow attempt.",
+} satisfies Record<Extract<Result, { ok: true }>["data"]["reason"], string>;
+const errors = {
+  not_configured: "The prediction service was not configured.",
+  invalid_config: "The prediction service configuration was invalid.",
+  invalid_snapshot: "The saved workflow inputs could not be validated.",
+  unauthorized: "The prediction service denied access.",
+  timeout: "The prediction service timed out.",
+  unreachable: "The prediction service could not be reached.",
+  http_error: "The prediction service returned an error.",
+  invalid_response: "The service response could not be verified.",
+} satisfies Record<Extract<Result, { ok: false }>["reason"], string>;
+
+function predictionSummary(row?: {
+  evaluationAttempt: number; recordedAt: Date; status: string; reason: string;
+}) {
+  if (!row) return null;
+  const messages: Record<string, string> = row.status === "UNAVAILABLE" ? unavailable :
+    row.status === "ERROR" ? errors : {};
+  const message = Object.hasOwn(messages, row.reason)
+    ? messages[row.reason] : "The saved prediction status could not be verified.";
+  return {
+    attempt: row.evaluationAttempt, recordedAt: row.recordedAt, message,
+    label: row.status === "ERROR" ? "Check failed" : "Unavailable",
+  };
+}
 const inputs = z.object({
   schemaVersion: z.literal(1),
   coverage: z.enum(["complete", "partial", "unavailable"]),
@@ -39,6 +70,10 @@ export async function getAssessments(workspaceId: string, params: SearchParams =
         repository: { select: { id: true, fullName: true } }, cutoff: true, githubRunId: true,
         headSha: true, pullNumber: true, trigger: true, schemaVersion: true,
         coverage: true, filesChanged: true, churn: true, ci: true, dependencies: true,
+        predictions: {
+          orderBy: { evaluationAttempt: "desc" }, take: 1,
+          select: { evaluationAttempt: true, recordedAt: true, status: true, reason: true },
+        },
       } },
     },
   });
@@ -51,7 +86,8 @@ export async function getAssessments(workspaceId: string, params: SearchParams =
       ? { ...assessPreRun(parsed.data), evidence: parsed.data, filesChanged } : null;
     const report = replay && replay.severity === severity && isDeepStrictEqual(replay.findings, findings)
       ? replay : null;
-    return { id: snapshotId, repository, cutoff, githubRunId, headSha, pullNumber, trigger, report };
+    return { id: snapshotId, repository, cutoff, githubRunId, headSha, pullNumber, trigger, report,
+      prediction: predictionSummary(snapshot.predictions[0]) };
   });
   return { items, repositories, repositoryId, severity: filter, page, pageSize, total, totalPages };
 }

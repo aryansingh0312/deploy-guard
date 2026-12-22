@@ -5,8 +5,8 @@ is offline only. This service has no model loader, storage or GitHub access.
 N2 provides a server-only [web client](../../apps/web/lib/services/ml-client.ts).
 The [N4 webhook worker](../../docs/ci-prediction.md#webhook-worker-eligibility-n4)
 calls it after eligible history commits. Existing reviews remain independent.
-Restart the worker after changing its server environment. The dashboard does
-not display these attempts yet.
+Restart the worker after changing its server environment. Assessment cards
+show the latest stored status without making a live service request.
 
 ## Client verification
 

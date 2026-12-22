@@ -14,7 +14,7 @@ Publishing predictions, collecting labels and serving a model remain future work
 The server-only prediction DAL accepts a validated result from the internal ML
 client. It requires assessment:create for writes and assessment:read for reads.
 Only trusted server code may supply results. The worker uses the same validated
-result mapping with its own delivery-based authorization. UI integration is pending.
+result mapping with its own delivery-based authorization.
 
 Each immutable FeatureSnapshot owns zero or more Prediction rows. The snapshot
 provides schemaVersion, cutoff and the exact evidence. Its GitHub run attempt
@@ -288,3 +288,18 @@ with the saved severity and findings. Unsupported versions or mismatches
 leave the run reference visible and withhold unverified advice. Preserve
 the v1 evaluator when introducing new rule versions so historical reports
 remain readable.
+
+## ML status on assessment cards (N5)
+
+The workspace-scoped assessment query selects the highest evaluationAttempt
+on each page's snapshots. Cards show the ML attempt number and UTC recording
+time separately from the original cutoff. No service call runs during rendering.
+
+- **No attempt recorded** means this snapshot has no saved check. Older
+  snapshots and runs that started too quickly can show this state.
+- **Unavailable** means the service declined to score the request.
+- **Check failed** means configuration, input validation, transport or response
+  validation prevented a usable result.
+
+Only reviewed messages reach the card. None of these states supplies a
+probability or changes the rule severity, filters or review actions.
