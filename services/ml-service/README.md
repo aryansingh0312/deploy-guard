@@ -2,7 +2,33 @@
 
 N1 validates eligibility requests. The [research baseline](../../docs/model-card.md)
 is offline only. This service has no model loader, storage or GitHub access.
-The Next.js app does not call it yet. Existing deterministic reviews remain independent.
+N2 provides a server-only [web client](../../apps/web/lib/services/ml-client.ts).
+The worker and dashboard do not call it yet. Deterministic reviews remain independent.
+
+## Client verification
+
+After installing the web workspace and the local service dependencies below,
+run from the repository root with Node 22 and Python 3.13.
+
+```powershell
+pnpm --filter web exec vitest run tests/unit/ml-client.test.ts
+.\services\ml-service\.venv\Scripts\python.exe services/ml-service/check_contract.py
+```
+
+The contract check starts Uvicorn on an ephemeral loopback port, generates a
+temporary token, runs the real TypeScript client with synthetic inputs and
+shuts the service down. It needs no database or local secrets.
+
+For a separately running service, configure DEPLOYGUARD_ML_URL in the web
+server environment as a canonical HTTPS origin on the trusted internal network
+or http://127.0.0.1:8001 locally. Set DEPLOYGUARD_ML_TOKEN to the same secret
+in both server processes. Leave both blank to disable the client.
+
+The client rejects redirects, disables caching, caps replies at 4096 bytes
+and applies a four-second deadline. A successful exchange (ok true) can
+still have data.status unavailable. Client errors (ok false) return a
+bounded reason without response bodies or credentials. Preserve deterministic
+findings in both cases. No caller should infer a score from either state.
 
 ## Local setup
 
