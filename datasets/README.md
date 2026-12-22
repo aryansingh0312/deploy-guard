@@ -180,6 +180,11 @@ projects run. It cannot establish causation. Interpret sine/cosine pairs togethe
 as periodic effects. Before reconsidering alerts, collect pre-run workflow history
 and change evidence and validate on a new time window.
 
+## M2.4 offline baseline
+
+See the [model card](../docs/model-card.md) for the reviewed JSON artifact,
+local replay, parity checks and limitations. This version is for offline research only.
+
 ## Privacy and attribution
 
 The source metadata includes personal data, nested commit information

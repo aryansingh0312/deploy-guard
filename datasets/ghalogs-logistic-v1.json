@@ -1,0 +1,170 @@
+{
+  "dependencies": [
+    "cloudpickle==3.1.3",
+    "joblib==1.6.0",
+    "numpy==2.5.5",
+    "scikit-learn==1.7.2",
+    "scipy==1.18.1",
+    "threadpoolctl==3.8.0"
+  ],
+  "encoding": "UTC event and calendar v1",
+  "features": [
+    "is_pull_request",
+    "hour_sin",
+    "hour_cos",
+    "weekday_sin",
+    "weekday_cos"
+  ],
+  "intercept": -1.6545973919654426,
+  "metrics": {
+    "test": {
+      "accuracy": 0.473025,
+      "average_precision": 0.175166,
+      "brier": 0.13328,
+      "calibration": [
+        {
+          "lower": 0.1,
+          "observed": 0.123092,
+          "predicted": 0.159485,
+          "rows": 46575
+        },
+        {
+          "lower": 0.2,
+          "observed": 0.182087,
+          "predicted": 0.221166,
+          "rows": 64656
+        }
+      ],
+      "confusion": [
+        [
+          40842,
+          52883
+        ],
+        [
+          5733,
+          11773
+        ]
+      ],
+      "f1": 0.28658,
+      "mean_score": 0.195339,
+      "pr_auc": 0.175945,
+      "precision": 0.182087,
+      "rate": 0.157384,
+      "recall": 0.672512,
+      "roc_auc": 0.548676,
+      "rows": 111231
+    },
+    "unseen": {
+      "accuracy": 0.505687,
+      "average_precision": 0.180688,
+      "brier": 0.132491,
+      "calibration": [
+        {
+          "lower": 0.1,
+          "observed": 0.117126,
+          "predicted": 0.159454,
+          "rows": 13447
+        },
+        {
+          "lower": 0.2,
+          "observed": 0.190518,
+          "predicted": 0.221386,
+          "rows": 16093
+        }
+      ],
+      "confusion": [
+        [
+          11872,
+          13027
+        ],
+        [
+          1575,
+          3066
+        ]
+      ],
+      "f1": 0.295746,
+      "mean_score": 0.193194,
+      "pr_auc": 0.181085,
+      "precision": 0.190518,
+      "rate": 0.157109,
+      "recall": 0.660633,
+      "roc_auc": 0.56464,
+      "rows": 29540
+    },
+    "validation": {
+      "accuracy": 0.523894,
+      "average_precision": 0.188964,
+      "brier": 0.134338,
+      "calibration": [
+        {
+          "lower": 0.1,
+          "observed": 0.12653,
+          "predicted": 0.160052,
+          "rows": 31621
+        },
+        {
+          "lower": 0.2,
+          "observed": 0.191854,
+          "predicted": 0.221859,
+          "rows": 33291
+        }
+      ],
+      "confusion": [
+        [
+          27620,
+          26904
+        ],
+        [
+          4001,
+          6387
+        ]
+      ],
+      "f1": 0.292452,
+      "mean_score": 0.19175,
+      "pr_auc": 0.189956,
+      "precision": 0.191854,
+      "rate": 0.160032,
+      "recall": 0.614844,
+      "roc_auc": 0.56593,
+      "rows": 64912
+    }
+  },
+  "python": "3.13.7",
+  "rule": "maximum F1, highest threshold on ties",
+  "score_decimals": 10,
+  "source": "10.5281/zenodo.10154920",
+  "split_version": 1,
+  "target": "failure",
+  "threshold": 0.2115301964,
+  "training": {
+    "failures": 16639,
+    "first_created": "2023-06-30T12:51:29+00:00",
+    "last_created": "2023-09-30T23:58:10+00:00",
+    "linked_pr_rows": 18183,
+    "repositories": 10472,
+    "repositories_seen_in_train": 10472,
+    "rows": 89369,
+    "sha256": "1901c92b9a29ed98d2c24752e6cf24d22f901b03cfe0cf189c5321e82c5c74b0",
+    "workflows": 24519
+  },
+  "usage": "offline_only",
+  "validation": {
+    "failures": 10388,
+    "first_created": "2023-10-01T00:01:33+00:00",
+    "last_created": "2023-10-31T23:55:53+00:00",
+    "linked_pr_rows": 19546,
+    "repositories": 8756,
+    "repositories_seen_in_train": 4539,
+    "rows": 64912,
+    "sha256": "f14fdd01ad8e3d721f9e45863f85f6ef6b433d1ef30e5c887332319f8e1f2c06",
+    "workflows": 20548
+  },
+  "version": "ghalogs-logistic-v1",
+  "weights": [
+    0.40172191456998274,
+    0.010333088563475196,
+    0.03690745381656921,
+    0.01361259396105581,
+    0.020667002015647716
+  ]
+}
