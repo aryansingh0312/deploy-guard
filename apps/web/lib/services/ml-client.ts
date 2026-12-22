@@ -34,8 +34,14 @@ const projection = z.object({
 });
 
 type Snapshot = Omit<z.input<typeof projection>, "trigger"> & { trigger: string };
-type Failure = "not_configured" | "invalid_config" | "invalid_snapshot" |
-  "unauthorized" | "timeout" | "unreachable" | "http_error" | "invalid_response";
+const failureReason = z.enum(["not_configured", "invalid_config", "invalid_snapshot",
+  "unauthorized", "timeout", "unreachable", "http_error", "invalid_response"]);
+type Failure = z.infer<typeof failureReason>;
+
+export const predictionResult = z.discriminatedUnion("ok", [
+  z.strictObject({ ok: z.literal(true), data: unavailable }),
+  z.strictObject({ ok: z.literal(false), status: z.literal("unavailable"), reason: failureReason }),
+]);
 
 type Result<T> = { ok: true; data: T } | { ok: false; status: "unavailable"; reason: Failure };
 

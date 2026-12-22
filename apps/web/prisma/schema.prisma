@@ -334,11 +334,27 @@ model FeatureSnapshot {
   failureRate      Float?
   createdAt        DateTime @default(now())
 
-  repository Repository      @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
-  assessment RiskAssessment?
+  repository  Repository      @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  assessment  RiskAssessment?
+  predictions Prediction[]
 
   @@unique([repositoryId, githubRunId, attempt])
   @@index([repositoryId, cutoff])
+}
+
+model Prediction {
+  snapshotId        String
+  evaluationAttempt Int
+  status            String
+  reason            String
+  modelVersion      String?
+  threshold         Float?
+  probability       Float?
+  recordedAt        DateTime @default(dbgenerated("clock_timestamp()"))
+
+  snapshot FeatureSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+
+  @@id([snapshotId, evaluationAttempt])
 }
 
 model RiskAssessment {

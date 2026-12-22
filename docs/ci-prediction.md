@@ -9,6 +9,33 @@ alongside coverage so users can judge how representative this target is.
 DeployGuard records eligible observations and deterministic review findings.
 Publishing predictions, collecting labels and serving a model remain future work.
 
+## Prediction attempt storage (N3)
+
+The server-only prediction DAL accepts a validated result from the internal ML
+client. It requires assessment:create for writes and assessment:read for reads.
+Only trusted server code may supply results. The webhook worker and UI are
+not wired to this storage yet.
+
+Each immutable FeatureSnapshot owns zero or more Prediction rows. The snapshot
+provides schemaVersion, cutoff and the exact evidence. Its GitHub run attempt
+stays at 1. The separate evaluationAttempt starts at 1 and identifies one
+logical inference attempt. Reuse that number on redelivery. Increment it for a
+deliberate retry. The highest number determines the latest result even if
+responses arrive out of order.
+
+One parameterized INSERT selects the snapshot through its workspace-scoped
+repository. The database primary key resolves concurrent writes. A duplicate
+or out-of-scope ID returns inserted=false. The first result stays intact.
+This prevents duplicate records. Future workers must handle request scheduling
+separately and recheck eligibility before publishing any result.
+
+UNAVAILABLE records an explicit service decision. ERROR records a bounded
+client failure reason. Neither carries a score, threshold or model version.
+PostgreSQL rejects these fields until live scoring receives a separate review
+and migration. recordedAt measures persistence time. It cannot prove that a
+prediction preceded a job. Direct updates and deletes are blocked, while
+repository deletion cascades to associated attempts.
+
 ## One observation per workflow run
 
 1. Accept only a verified, authorized GitHub workflow_run event with action
