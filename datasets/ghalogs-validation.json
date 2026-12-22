@@ -1,0 +1,107 @@
+{
+  "train_rate": 0.186183,
+  "validation_rate": 0.160032,
+  "threshold": 0.5,
+  "validation": {
+    "majority": {
+      "accuracy": 0.839968,
+      "average_precision": 0.160032,
+      "roc_auc": 0.5,
+      "brier": 0.160032,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "mean_score": 0.0,
+      "confusion": [
+        [
+          54524,
+          0
+        ],
+        [
+          10388,
+          0
+        ]
+      ]
+    },
+    "prevalence": {
+      "accuracy": 0.839968,
+      "average_precision": 0.160032,
+      "roc_auc": 0.5,
+      "brier": 0.135106,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "mean_score": 0.186183,
+      "confusion": [
+        [
+          54524,
+          0
+        ],
+        [
+          10388,
+          0
+        ]
+      ]
+    },
+    "trigger_only": {
+      "accuracy": 0.839968,
+      "average_precision": 0.179597,
+      "roc_auc": 0.560705,
+      "brier": 0.134335,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "mean_score": 0.191267,
+      "confusion": [
+        [
+          54524,
+          0
+        ],
+        [
+          10388,
+          0
+        ]
+      ]
+    },
+    "logistic": {
+      "accuracy": 0.839968,
+      "average_precision": 0.188964,
+      "roc_auc": 0.56593,
+      "brier": 0.134338,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "mean_score": 0.19175,
+      "confusion": [
+        [
+          54524,
+          0
+        ],
+        [
+          10388,
+          0
+        ]
+      ]
+    },
+    "balanced": {
+      "accuracy": 0.523894,
+      "average_precision": 0.189028,
+      "roc_auc": 0.565692,
+      "brier": 0.253168,
+      "precision": 0.191854,
+      "recall": 0.614844,
+      "f1": 0.292452,
+      "mean_score": 0.50575,
+      "confusion": [
+        [
+          27620,
+          26904
+        ],
+        [
+          4001,
+          6387
+        ]
+      ]
+    }
+  }
+}

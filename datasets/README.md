@@ -2,15 +2,15 @@
 
 This local research tool screens the [GHALogs archive](https://doi.org/10.5281/zenodo.10154920)
 for a retrospective CI experiment. It does not feed DeployGuard's dashboard,
-write to PostgreSQL or train a model.
+or write to PostgreSQL. M2.2 trains models locally in memory.
 
 ## Reproduce from the repository root
 
-Use Python 3.11 or later. The scripts use only the standard library.
+Use Python 3.11 or later for the standard-library audit and preparation scripts.
 Allow at least 1.1 GB of free disk space plus memory for the run index.
 
 ```powershell
-python -m unittest discover -s datasets -v
+python -m unittest discover -s datasets -p test_ghalogs.py -v
 python datasets/fetch_ghalogs.py
 python datasets/audit_ghalogs.py
 ```
@@ -34,7 +34,7 @@ After fetching the archive, run the following from the repository root.
 ```powershell
 python datasets/extract_ghalogs.py
 python datasets/prepare_ghalogs.py
-python -m unittest discover -s datasets -v
+python -m unittest discover -s datasets -p test_prepare.py -v
 ```
 
 Extraction verifies the compressed file and reuses the original M1.4
@@ -101,6 +101,42 @@ these together in evaluation. A projected field counts as present if its
 metadata value is neither null, an empty list nor an empty string. Zero is
 a valid measurement. Field presence alone cannot prove observation time.
 
+## M2.2 validation comparison
+
+After M2.1, use Python 3.13 (tested on 3.13.7) from the repository root.
+Skip environment creation if already set up.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --only-binary=:all: -r datasets/requirements.txt
+.\.venv\Scripts\python.exe -m unittest discover -s datasets -v
+.\.venv\Scripts\python.exe datasets/train_ghalogs.py
+```
+
+The script checks train and validation against the committed split manifest.
+Only training rows determine the majority, failure rate and logistic coefficients.
+The deterministic default L2 logistic solver uses either the PR indicator alone
+or all five bounded inputs. Balanced weights give each class equal total influence.
+No resampling, fitted transforms, held-out CSV reads or model export occur.
+
+[October validation results](ghalogs-validation.json) cover 64,912 runs.
+Average precision (AP) summarizes precision weighted by increases in recall.
+Brier is mean squared probability error, so lower is better. Confusion matrices
+use actual rows and predicted columns, success first. At the diagnostic 0.5
+threshold, precision is recorded as zero when no alerts fire.
+
+Training failure prevalence was 18.62% and validation prevalence was 16.00%.
+Ordinary logistic regression improved AP from 0.1600 (constant) and 0.1796
+(trigger only) to 0.1890. Its Brier score was essentially tied with trigger only
+(0.134338 vs 0.134335). All three missed every failure at 0.5.
+Balancing barely changed AP and raised mean score to 50.58%, with 26,904 false
+alerts for 6,387 true alerts. Raw weighted scores would overstate risk.
+
+Carry ordinary logistic regression forward for validation threshold analysis.
+Calendar features show little probability improvement and could reflect project
+schedules. Defer more complex models until stronger pre-run evidence is available.
+No deployment threshold or prospective performance claim follows from these results.
+
 ## Privacy and attribution
 
 The source metadata includes personal data, nested commit information
@@ -115,7 +151,7 @@ Source credit goes to Florent Moriconi, Thomas Durieux, Jean-Rémi Falleri,
 Aurélien Francillon and Raphaël Troncy, [GHALogs, MSR 2025](https://github.com/D2KLab/gha-dataset).
 See the [collection paper](https://www.eurecom.fr/publication/8240/download/sec-publi-8240.pdf)
 and [Zenodo record](https://zenodo.org/records/10154920). Source data and
-the accompanying derived aggregate report are under
+the accompanying derived aggregate reports including validation metrics are under
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 DeployGuard filtered, deduplicated and aggregated the run metadata.
 No endorsement by the authors is implied.
