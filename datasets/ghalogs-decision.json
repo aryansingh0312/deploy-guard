@@ -1,0 +1,42 @@
+{
+  "model": "logistic",
+  "rule": "maximum F1, highest threshold on ties",
+  "threshold": 0.2115301964,
+  "validation": {
+    "accuracy": 0.523894,
+    "average_precision": 0.188964,
+    "roc_auc": 0.56593,
+    "brier": 0.134338,
+    "precision": 0.191854,
+    "recall": 0.614844,
+    "f1": 0.292452,
+    "mean_score": 0.19175,
+    "confusion": [
+      [
+        27620,
+        26904
+      ],
+      [
+        4001,
+        6387
+      ]
+    ],
+    "rows": 64912,
+    "rate": 0.160032,
+    "pr_auc": 0.189956,
+    "calibration": [
+      {
+        "lower": 0.1,
+        "rows": 31621,
+        "predicted": 0.160052,
+        "observed": 0.12653
+      },
+      {
+        "lower": 0.2,
+        "rows": 33291,
+        "predicted": 0.221859,
+        "observed": 0.191854
+      }
+    ]
+  }
+}

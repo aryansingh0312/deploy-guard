@@ -17,14 +17,15 @@ from prepare_ghalogs import FEATURES
 ROOT = Path(__file__).parent
 
 
-def load_inputs(root):
+def load_inputs(root, names=("train", "validation"), *, seen=None, ids=None):
     manifest = json.loads((root / "ghalogs-splits.json").read_text())
     if (manifest["version"] != 1 or manifest["features"] != list(FEATURES)
             or manifest["target"] != "failure"):
         raise ValueError("Unexpected split schema")
-    seen = set()
+    if seen is None:
+        seen = set()
     inputs = []
-    for name in ("train", "validation"):
+    for name in names:
         meta = manifest["splits"][name]
         data = (root / "processed" / f"{name}.csv").read_bytes()
         if hashlib.sha256(data).hexdigest() != meta["sha256"]:
@@ -33,10 +34,12 @@ def load_inputs(root):
         if next(reader, None) != ["sample_id", *FEATURES, "failure"]:
             raise ValueError("Unexpected columns")
         rows = []
+        keys = []
         for key, *values in reader:
             if not key or key in seen or len(values) != len(FEATURES) + 1:
                 raise ValueError("Invalid or repeated sample")
             seen.add(key)
+            keys.append(key)
             rows.append(list(map(float, values)))
         if not rows or len(rows) != meta["rows"]:
             raise ValueError("Unexpected row count")
@@ -47,7 +50,13 @@ def load_inputs(root):
                 or set(y) != {0, 1} or y.sum() != meta["failures"]):
             raise ValueError("Invalid features or outcomes")
         inputs.append((x, y))
+        if ids is not None:
+            ids[name] = keys
     return inputs
+
+
+def fit_logistic(x, y, weight=None):
+    return LogisticRegression(class_weight=weight, max_iter=500, tol=1e-8).fit(x, y)
 
 
 def scores(x, y, validation):
@@ -59,13 +68,12 @@ def scores(x, y, validation):
         ("logistic", len(FEATURES), None),
         ("balanced", len(FEATURES), "balanced"),
     ):
-        model = LogisticRegression(class_weight=weight, max_iter=500, tol=1e-8)
-        model.fit(x[:, :width], y)
+        model = fit_logistic(x[:, :width], y, weight)
         yield name, model.predict_proba(validation[:, :width])[:, 1]
 
 
-def metrics(y, probability):
-    predicted = probability >= 0.5
+def metrics(y, probability, threshold=0.5):
+    predicted = probability >= threshold
     values = {
         "accuracy": accuracy_score(y, predicted),
         "average_precision": average_precision_score(y, probability),

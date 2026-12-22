@@ -137,6 +137,49 @@ Calendar features show little probability improvement and could reflect project
 schedules. Defer more complex models until stronger pre-run evidence is available.
 No deployment threshold or prospective performance claim follows from these results.
 
+## M2.3 frozen November evaluation
+
+From the M2.2 environment, the original experiment ran these steps in order.
+Both held-out sets have now been evaluated. Replays reproduce this experiment.
+Future tuning needs fresh evidence for an independent final check.
+
+```powershell
+.\.venv\Scripts\python.exe datasets/evaluate_ghalogs.py select
+.\.venv\Scripts\python.exe datasets/evaluate_ghalogs.py evaluate
+```
+
+Selection fits ordinary logistic regression on training alone and rounds scores
+to ten decimals. The [October decision](ghalogs-decision.json) maximizes F1
+(harmonic mean of precision and recall), preferring fewer alerts on ties.
+Evaluation recomputes and checks the decision before opening either November CSV.
+It reuses the split hashes and duplicate checks from training. M2.1 separates
+changes, linked PRs and runs across partitions. Only the event and UTC calendar
+enter the model. Workflow tokens from cohort.jsonl join by run for scoring only.
+
+| Partition | Rows | Failure rate | AP | Precision | Recall | F1 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Chronological | 111231 | 15.74% | 0.1752 | 18.21% | 67.25% | 0.2866 |
+| Unseen repositories | 29540 | 15.71% | 0.1807 | 19.05% | 66.06% | 0.2957 |
+
+At scores >= 0.2115301964, every PR run triggered an alert and every push
+went unflagged in both partitions. Chronological alerts included 52,883 false
+alarms while 5,733 failed pushes went undetected. F1 ignores true negatives
+and assigns no explicit cost to interrupting developers. Within each trigger,
+AP fell below its failure rate in both partitions. Keep this baseline offline.
+
+The [aggregate report](ghalogs-evaluation.json) includes trapezoidal PR area
+separately from AP. Calibration groups scores in tenths and omits empty bins.
+Mean scores exceeded observed rates by 3.80 and 3.61 percentage points respectively.
+Equal weighting of workflows gives mean Brier losses of 0.1363 and 0.1341.
+These include sparse workflows and cannot establish reliability for a given project.
+
+Each coefficient changes log odds per unit with other inputs fixed.
+The PR coefficient of 0.402 corresponds to about 1.49 times the estimated odds
+of failure versus a push at the same time. This association may reflect which jobs
+projects run. It cannot establish causation. Interpret sine/cosine pairs together
+as periodic effects. Before reconsidering alerts, collect pre-run workflow history
+and change evidence and validate on a new time window.
+
 ## Privacy and attribution
 
 The source metadata includes personal data, nested commit information
