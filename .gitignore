@@ -47,6 +47,7 @@ coverage/
 
 # Local ML inputs and Python caches
 /datasets/raw/
+/datasets/processed/
 __pycache__/
 *.py[cod]
 .venv/

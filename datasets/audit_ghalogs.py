@@ -40,7 +40,7 @@ def records(stream):
             print(f"Read {number:,} records", file=sys.stderr, flush=True)
 
 
-def audit(rows):
+def audit(rows, on_keep=None):
     excluded = Counter()
     # IDs are used only for deduplication and group counts, never exported.
     first = {}
@@ -83,7 +83,7 @@ def audit(rows):
     changes = Counter()
     by_class = {name: set() for name in OUTCOMES}
     earliest = latest = None
-    for (repo_id, _), item in first.items():
+    for (repo_id, run_id), item in first.items():
         if item is None:
             excluded["conflicting_identity"] += 1
             continue
@@ -97,6 +97,8 @@ def audit(rows):
         elif created is None:
             excluded["invalid_creation_time"] += 1
         else:
+            if on_keep is not None:
+                on_keep(repo_id, run_id, workflow, sha, created, event, conclusion)
             labels[event][conclusion] += 1
             projects[repo_id] += 1
             workflows[(repo_id, workflow)] += 1

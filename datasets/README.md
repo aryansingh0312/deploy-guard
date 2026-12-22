@@ -27,6 +27,59 @@ python datasets/audit_ghalogs.py
   and screening fields to handle duplicates across the entire release.
   The result is aggregate JSON on standard output. Progress goes to stderr.
 
+## M2.1 retrospective partitions
+
+After fetching the archive, run the following from the repository root.
+
+```powershell
+python datasets/extract_ghalogs.py
+python datasets/prepare_ghalogs.py
+python -m unittest discover -s datasets -v
+```
+
+Extraction verifies the compressed file and reuses the original M1.4
+screening logic. It checks every aggregate against `ghalogs-summary.json`
+before publishing `processed/cohort.jsonl`. Preparation creates four CSVs
+and a local manifest. Keep the entire processed directory private. Even
+hashed grouping keys can be linked back to public data.
+
+### Research question
+
+Among screened attempts, how informative are the trigger and UTC creation
+time about the final failure label? This retrospective reference point
+cannot establish feature visibility at a live webhook cutoff.
+
+Use the manifest's five feature names as an explicit allowlist. The event
+flag is one for pull requests and zero for pushes. Sine and cosine represent
+hour of day and day of week on circles, so Sunday and Monday remain neighbors.
+The transformations are fixed. No imputer, scaler or vocabulary is fitted.
+Fit any future learned transformations exclusively on training data.
+Keep `sample_id` for joins only and `failure` as the target (1 for failure).
+Missing PR associations leave only the available SHA link. Absent churn,
+file categories and historical counts stay out of the model.
+
+### Split policy v1
+
+- Use UTC creation time. Train before October 1, 2023, validate in October
+  and test in November. December 1 is the exclusive end of the study.
+- Reserve approximately 20% of repository IDs deterministically using the
+  repository token modulo five. Drop earlier rows from that group. November
+  rows form `unseen.csv`. Other November rows form `test.csv`, which can
+  include naturally new repositories. The two evaluation sets are disjoint.
+- Require creation ≤ provider update < end of that row's window. A missing,
+  reversed or late update removes the row. For duplicate copies use the latest
+  update and the union of known PR links. Any missing duplicate update excludes
+  the row. This conservative screen may bias the sample toward shorter runs.
+  Provider update time cannot prove when an outcome became available.
+- Link equal commit SHAs even across repositories and join all available
+  PR identifiers within each repository. Remove entire connected groups
+  spanning retained splits. Identical content with different SHAs or missing
+  PR associations can still escape these checks.
+- Sort by creation time and run token. Reject duplicate run IDs, empty
+  windows, overlapping groups and held-out repository contamination.
+  Keep class prevalence intact. The aggregate manifest records counts,
+  exclusions and file checksums. Reserve both final sets for evaluation.
+
 ## Cohort accounting
 
 Require public repository metadata, matching positive integer attempt
@@ -55,7 +108,8 @@ and log-derived summaries. Keep the raw archive and partial downloads local.
 Do not share or commit them. The audit exports no account identifiers, raw
 IDs, SHAs, branch names, messages, paths, logs or free-text examples. It
 excludes execution duration, current results and log summaries as predictors.
-Repository and run keys are used only in memory for auditing.
+The aggregate audit uses identifiers only in memory. M2.1 additionally
+stores local pseudonyms for split verification. Never publish the CSVs.
 
 Source credit goes to Florent Moriconi, Thomas Durieux, Jean-Rémi Falleri,
 Aurélien Francillon and Raphaël Troncy, [GHALogs, MSR 2025](https://github.com/D2KLab/gha-dataset).

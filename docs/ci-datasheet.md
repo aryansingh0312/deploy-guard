@@ -243,6 +243,36 @@ Derived counts credit Moriconi, Durieux, Falleri, Francillon and Troncy.
 Filtering and aggregation by DeployGuard. The derived data is shared under
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
+## M2.1 retrospective preparation · December 22, 2026 IST
+
+The new extraction matched every M1.4 aggregate. The [split manifest](../datasets/ghalogs-splits.json)
+records exact creation ranges, exclusions and file digests. Follow the
+[reproduction instructions](../datasets/README.md) to rebuild local data.
+
+| Partition | UTC creation window in 2023 | Rows | Failures | Failure share |
+| --- | --- | ---: | ---: | ---: |
+| Train | June 30 to September 30 | 89,369 | 16,639 | 18.62% |
+| Validation | October | 64,912 | 10,388 | 16.00% |
+| Chronological test | November 1–14 | 111,231 | 17,506 | 15.74% |
+| Unseen repository test | November 1–14 | 29,540 | 4,641 | 15.71% |
+
+Of 358,913 screened attempts, 41,395 earlier records belonged to reserved
+repositories, 96 failed update-time checks and 22,370 belonged to linked
+groups crossing split boundaries. The remaining 295,052 rows have both
+event and UTC calendar inputs. Every split contains both labels.
+
+The chronological test includes naturally new projects. Only 3,506 of its
+10,096 repositories also appear in training. The separate holdout excludes
+all 2,559 of its repositories from the other three sets. Temporal variation
+and project mix can both affect prevalence. Measure validation performance
+before using either test partition. No test predictions have been made.
+
+Only trigger and cyclical UTC hour and weekday are allowed as features.
+The current result supplies the target only. No feature depends on a fitted
+statistic. Missing associations, selective sampling and the update-time
+proxy still limit this retrospective study. This evidence cannot validate
+the live assessment pipeline.
+
 ## External source screening
 
 Initial screening used publication and registry metadata. M1.4 subsequently

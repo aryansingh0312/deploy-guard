@@ -1,0 +1,69 @@
+{
+  "excluded": {
+    "cross_boundary_group": 22370,
+    "held_out_earlier": 41395,
+    "missing_or_late_update": 96
+  },
+  "features": [
+    "is_pull_request",
+    "hour_sin",
+    "hour_cos",
+    "weekday_sin",
+    "weekday_cos"
+  ],
+  "file_md5": "d6c83b48b14351b16766ca1f01290e87",
+  "freeze": "2023-12-01T00:00:00+00:00",
+  "holdout": "repository token modulo 5 equals 0",
+  "input_rows": 358913,
+  "source": "10.5281/zenodo.10154920",
+  "splits": {
+    "test": {
+      "failures": 17506,
+      "first_created": "2023-11-01T00:02:24+00:00",
+      "last_created": "2023-11-14T04:37:04+00:00",
+      "linked_pr_rows": 39076,
+      "repositories": 10096,
+      "repositories_seen_in_train": 3506,
+      "rows": 111231,
+      "sha256": "ddedbc5c5940b848e0abc10e93848d3f33fe7e244d850ecada7aeaa27a76991a",
+      "workflows": 28954
+    },
+    "train": {
+      "failures": 16639,
+      "first_created": "2023-06-30T12:51:29+00:00",
+      "last_created": "2023-09-30T23:58:10+00:00",
+      "linked_pr_rows": 18183,
+      "repositories": 10472,
+      "repositories_seen_in_train": 10472,
+      "rows": 89369,
+      "sha256": "1901c92b9a29ed98d2c24752e6cf24d22f901b03cfe0cf189c5321e82c5c74b0",
+      "workflows": 24519
+    },
+    "unseen": {
+      "failures": 4641,
+      "first_created": "2023-11-01T00:01:50+00:00",
+      "last_created": "2023-11-14T04:34:22+00:00",
+      "linked_pr_rows": 11138,
+      "repositories": 2559,
+      "repositories_seen_in_train": 0,
+      "rows": 29540,
+      "sha256": "f67da8d9ff4297b11b7f237ec261c7e3a372caa41f0ffa84febe828efbdd3003",
+      "workflows": 7651
+    },
+    "validation": {
+      "failures": 10388,
+      "first_created": "2023-10-01T00:01:33+00:00",
+      "last_created": "2023-10-31T23:55:53+00:00",
+      "linked_pr_rows": 19546,
+      "repositories": 8756,
+      "repositories_seen_in_train": 4539,
+      "rows": 64912,
+      "sha256": "f14fdd01ad8e3d721f9e45863f85f6ef6b433d1ef30e5c887332319f8e1f2c06",
+      "workflows": 20548
+    }
+  },
+  "target": "failure",
+  "test_start": "2023-11-01T00:00:00+00:00",
+  "validation_start": "2023-10-01T00:00:00+00:00",
+  "version": 1
+}
