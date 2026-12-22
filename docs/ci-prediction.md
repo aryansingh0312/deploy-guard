@@ -13,8 +13,8 @@ Publishing predictions, collecting labels and serving a model remain future work
 
 The server-only prediction DAL accepts a validated result from the internal ML
 client. It requires assessment:create for writes and assessment:read for reads.
-Only trusted server code may supply results. The webhook worker and UI are
-not wired to this storage yet.
+Only trusted server code may supply results. The worker uses the same validated
+result mapping with its own delivery-based authorization. UI integration is pending.
 
 Each immutable FeatureSnapshot owns zero or more Prediction rows. The snapshot
 provides schemaVersion, cutoff and the exact evidence. Its GitHub run attempt
@@ -35,6 +35,31 @@ PostgreSQL rejects these fields until live scoring receives a separate review
 and migration. recordedAt measures persistence time. It cannot prove that a
 prediction preceded a job. Direct updates and deletes are blocked, while
 repository deletion cascades to associated attempts.
+
+## Webhook worker eligibility (N4)
+
+Intake commits the snapshot and rule assessment together. The existing worker
+refreshes the GitHub attempt and commits history and delivery status first.
+Only the original requested delivery can trigger the optional ML check.
+Require GitHub to report a queued first attempt, null conclusion and explicit
+null start time. Missing or ambiguous evidence skips evaluation. This conservative
+rule can exclude short runs or providers that populate start times early.
+
+Before sending, before retrying and on each insert, require the processed receipt,
+active installation, workspace, repository, run, workflow, revision and trigger
+to match. Reject known later transitions or reruns. The API receives only the
+snapshot version, trigger, run attempt and cutoff. Never send outcome data.
+Commit an unavailable or error reason only while still eligible. Local checks
+cannot establish real-time provider state or justify a live prediction.
+
+With both ML settings blank, an eligible check records not_configured locally.
+Timeouts, connection failures and server errors without Retry-After get one
+retry after 250 ms. Other responses stop immediately. Each request has a
+four-second deadline. This can delay the worker's next delivery, but the ML
+call holds no database locks and cannot undo sync or consume webhook retries.
+This is best effort. A crash after committing history can leave a snapshot
+without an evaluation or a second attempt. No backfill runs on redelivery.
+Treat missing rows as absence of evidence.
 
 ## One observation per workflow run
 

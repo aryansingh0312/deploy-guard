@@ -3,7 +3,7 @@ import "server-only";
 import { z } from "zod";
 import { requireWorkspacePermission } from "@/lib/dal/workspaces";
 import { prisma } from "@/lib/prisma";
-import { predictionResult } from "@/lib/services/ml-client";
+import { predictionFields, type predictionResult } from "@/lib/services/ml-client";
 
 const identifier = z.string().min(1);
 const attemptNumber = z.int().positive().max(2147483647);
@@ -18,12 +18,7 @@ export async function recordPrediction(
   await requireWorkspacePermission(identifier.parse(workspaceId), "assessment:create");
   identifier.parse(snapshotId);
   attemptNumber.parse(evaluationAttempt);
-  const parsed = predictionResult.safeParse(result);
-  if (!parsed.success) throw new Error("Invalid prediction result");
-
-  const outcome = parsed.data.ok
-    ? { status: "UNAVAILABLE", reason: parsed.data.data.reason }
-    : { status: "ERROR", reason: parsed.data.reason };
+  const outcome = predictionFields(result);
 
   // A single scoped insert avoids a race between ownership lookup and write.
   // The composite key makes concurrent retries first-write-wins.

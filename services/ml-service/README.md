@@ -3,7 +3,10 @@
 N1 validates eligibility requests. The [research baseline](../../docs/model-card.md)
 is offline only. This service has no model loader, storage or GitHub access.
 N2 provides a server-only [web client](../../apps/web/lib/services/ml-client.ts).
-The worker and dashboard do not call it yet. Deterministic reviews remain independent.
+The [N4 webhook worker](../../docs/ci-prediction.md#webhook-worker-eligibility-n4)
+calls it after eligible history commits. Existing reviews remain independent.
+Restart the worker after changing its server environment. The dashboard does
+not display these attempts yet.
 
 ## Client verification
 

@@ -82,7 +82,8 @@ it("redacts errors and never retries", async () => {
     .mockResolvedValueOnce(new Response(token, { status: 503 }))
     .mockRejectedValueOnce(new Error(token));
   for (const reason of ["unauthorized", "http_error", "unreachable"]) {
-    expect(await requestPrediction(snapshot)).toEqual({ ok: false, status: "unavailable", reason });
+    expect(await requestPrediction(snapshot)).toEqual({ ok: false, status: "unavailable", reason,
+      ...(reason === "http_error" && { retryable: true }) });
   }
   expect(send).toHaveBeenCalledTimes(3);
 });

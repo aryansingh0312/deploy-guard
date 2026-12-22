@@ -40,10 +40,20 @@ type Failure = z.infer<typeof failureReason>;
 
 export const predictionResult = z.discriminatedUnion("ok", [
   z.strictObject({ ok: z.literal(true), data: unavailable }),
-  z.strictObject({ ok: z.literal(false), status: z.literal("unavailable"), reason: failureReason }),
+  z.strictObject({ ok: z.literal(false), status: z.literal("unavailable"), reason: failureReason,
+    retryable: z.literal(true).optional() }),
 ]);
 
-type Result<T> = { ok: true; data: T } | { ok: false; status: "unavailable"; reason: Failure };
+export function predictionFields(result: z.input<typeof predictionResult>) {
+  const parsed = predictionResult.safeParse(result);
+  if (!parsed.success) throw new Error("Invalid prediction result");
+  return parsed.data.ok
+    ? { status: "UNAVAILABLE", reason: parsed.data.data.reason }
+    : { status: "ERROR", reason: parsed.data.reason };
+}
+
+type Result<T> = { ok: true; data: T } |
+  { ok: false; status: "unavailable"; reason: Failure; retryable?: true };
 
 function failure(reason: Failure) {
   return { ok: false, status: "unavailable", reason } as const;
@@ -77,6 +87,9 @@ async function request<T>(
         response.headers.get("content-type")?.split(";")[0].trim() !== "application/json") {
       await response.body?.cancel();
       if (response.status === 401 || response.status === 403) return failure("unauthorized");
+      if (response.status >= 500 && !response.headers.has("retry-after")) {
+        return { ...failure("http_error"), retryable: true };
+      }
       return failure(response.status === 200 ? "invalid_response" : "http_error");
     }
 
@@ -106,7 +119,7 @@ export const getMlHealth = () => request("/health", health);
 export const getMlModelInfo = () => request("/model-info", info);
 
 // Only call with a previously authorized, immutable FeatureSnapshot.
-export async function requestPrediction(snapshot: Snapshot) {
+export async function requestPrediction(snapshot: Snapshot): Promise<z.infer<typeof predictionResult>> {
   const input = projection.safeParse(snapshot);
   if (!input.success) return failure("invalid_snapshot");
   return request("/predict", unavailable, JSON.stringify(input.data));

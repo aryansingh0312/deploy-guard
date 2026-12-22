@@ -4,6 +4,7 @@ import { z } from "zod";
 import { classifyFiles } from "@/lib/ci/features";
 import { readPullChanges, changeReadFailure } from "@/lib/github/changes";
 import { prisma } from "@/lib/prisma";
+import { evaluateRequestedRun } from "./prediction-worker";
 import { deliveryAccess, GitHubApiError } from "@/lib/github/client";
 import { readPullRequest, readWorkflowAttempt } from "@/lib/github/history";
 import { saveHistory } from "@/lib/dal/save-history";
@@ -17,6 +18,10 @@ const completedFirst = z.object({
   run_attempt: z.literal(1), status: z.literal("completed"),
   head_sha: z.string().regex(/^[a-f0-9]{40}$/),
   event: z.enum(["pull_request", "push"]),
+});
+
+const queuedFirst = completedFirst.extend({
+  status: z.literal("queued"), conclusion: z.null(), run_started_at: z.null(),
 });
 
 // Each claim increments a generation number. A crashed worker loses its right
@@ -126,6 +131,14 @@ async function processDelivery(job: Job) {
       }
       await finish(tx, job, "PROCESSED");
     });
+    const queued = job.action === "requested" && attempt && queuedFirst.safeParse(attempt.provider).data;
+    if (queued && queued.repository.id === access.githubId) {
+      await evaluateRequestedRun({
+        workspaceId, repositoryId, installationId, bindingId: binding.id,
+        githubId: access.githubId, deliveryId: job.deliveryId, githubRunId: job.resourceId,
+        workflowId: queued.workflow_id, headSha: queued.head_sha, trigger: queued.event,
+      }).catch(() => console.warn("Prediction attempt unavailable."));
+    }
     // Diagnostics cannot roll back normal sync or consume a webhook retry.
     if (attempt && run?.status === "COMPLETED" && run.attempt === 1 &&
         !access.reader.metadata.isPrivate && access.reader.metadata.fullName.toLowerCase() === smokeRepository) {

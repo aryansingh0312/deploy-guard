@@ -28,6 +28,8 @@ beforeEach(async () => {
   vi.stubGlobal("fetch", http.mockReset());
   vi.stubEnv("GITHUB_WEBHOOK_SECRET", secret);
   vi.stubEnv("GITHUB_APP_ID", "123");
+  vi.stubEnv("DEPLOYGUARD_ML_URL", "http://127.0.0.1:8001");
+  vi.stubEnv("DEPLOYGUARD_ML_TOKEN", "a".repeat(32));
   vi.mocked(getGitHubAppConfig).mockReturnValue({
     privateKey, appId: "123", clientId: "fixture", slug: "fixture", clientSecret: "unused",
   });
@@ -71,6 +73,116 @@ async function shadowRequest() {
   const workflow_run = { ...first, status: "queued", conclusion: null, run_started_at: null };
   return send("workflow_run", { action: "requested", workflow_run, repository: smoke });
 }
+
+const queued = { ...first, repository: repo, status: "queued", conclusion: null, run_started_at: null };
+const requested = { action: "requested", repository: repo, workflow_run: queued };
+const unavailable = { apiVersion: 1, status: "unavailable", reason: "no_eligible_model" };
+
+it("checks the original queued snapshot once despite duplicate requests", async () => {
+  await send("workflow_run", requested);
+  await send("workflow_run", requested);
+  grant();
+  respond(queued, unavailable);
+  await processNextWebhook();
+  const snapshot = await prisma.featureSnapshot.findFirstOrThrow();
+  expect(await prisma.prediction.findMany()).toMatchObject([{
+    snapshotId: snapshot.id, evaluationAttempt: 1, status: "UNAVAILABLE",
+    reason: "no_eligible_model", probability: null,
+  }]);
+  expect(JSON.parse(String(http.mock.calls.at(-1)?.[1]?.body))).toEqual({
+    schemaVersion: 1, trigger: "push", attempt: 1, cutoff: snapshot.cutoff.toISOString(),
+  });
+  grant();
+  respond(queued);
+  await processNextWebhook();
+  expect(http.mock.calls.filter(([url]) => String(url).endsWith("/predict"))).toHaveLength(1);
+});
+
+it("bounds service retries without consuming webhook retries or losing rule findings", async () => {
+  await send("workflow_run", requested);
+  grant();
+  respond(queued, new Response(null, { status: 503 }));
+  http.mockRejectedValueOnce(new Error("offline"));
+  await processNextWebhook();
+  expect(await prisma.prediction.findMany({ orderBy: { evaluationAttempt: "asc" } })).toMatchObject([
+    { evaluationAttempt: 1, status: "ERROR", reason: "http_error" },
+    { evaluationAttempt: 2, status: "ERROR", reason: "unreachable" },
+  ]);
+  expect(await prisma.webhookDelivery.findFirst()).toMatchObject({ status: "PROCESSED", attempts: 1 });
+  expect(await prisma.riskAssessment.count()).toBe(1);
+  expect(await processNextWebhook()).toBe(false);
+});
+
+it("keeps both attempts when a transient failure recovers", async () => {
+  await send("workflow_run", requested);
+  grant();
+  respond(queued, new Response(null, { status: 502 }), unavailable);
+  await processNextWebhook();
+  expect(await prisma.prediction.findMany({ orderBy: { evaluationAttempt: "asc" } })).toMatchObject([
+    { evaluationAttempt: 1, status: "ERROR", reason: "http_error" },
+    { evaluationAttempt: 2, status: "UNAVAILABLE", reason: "no_eligible_model" },
+  ]);
+});
+
+it("does not retry against a service's Retry-After instruction", async () => {
+  await send("workflow_run", requested);
+  grant();
+  respond(queued, new Response(null, { status: 503, headers: { "Retry-After": "120" } }));
+  await processNextWebhook();
+  expect(await prisma.prediction.findMany()).toMatchObject([{ reason: "http_error" }]);
+  expect(http).toHaveBeenCalledTimes(5);
+});
+
+it("records missing configuration locally without sending snapshot data", async () => {
+  vi.stubEnv("DEPLOYGUARD_ML_URL", "");
+  vi.stubEnv("DEPLOYGUARD_ML_TOKEN", "");
+  await send("workflow_run", requested);
+  grant();
+  respond(queued);
+  await processNextWebhook();
+  expect(await prisma.prediction.findMany()).toMatchObject([{ reason: "not_configured" }]);
+  expect(http).toHaveBeenCalledTimes(4);
+});
+
+it("discards a result if installation access changes during the request", async () => {
+  await send("workflow_run", requested);
+  grant();
+  respond(queued);
+  http.mockImplementationOnce(async () => {
+    await prisma.repository.updateMany({ data: { githubInstallationId: null } });
+    return Response.json(unavailable);
+  });
+  await processNextWebhook();
+  expect(http).toHaveBeenCalledTimes(5);
+  expect(await prisma.prediction.count()).toBe(0);
+  expect(await prisma.riskAssessment.count()).toBe(1);
+});
+
+it("discards a late response when a completion arrives before history refresh", async () => {
+  await send("workflow_run", requested);
+  grant();
+  respond(queued);
+  http.mockImplementationOnce(async () => {
+    await send("workflow_run", { action: "completed", repository: repo,
+      workflow_run: { ...first, repository: repo } });
+    return Response.json(unavailable);
+  });
+  await processNextWebhook();
+  expect(await prisma.webhookDelivery.count({ where: { action: "completed" } })).toBe(1);
+  expect(await prisma.prediction.count()).toBe(0);
+});
+
+it.each([{ workflow_id: 78 }, { run_started_at: created_at }, { status: "in_progress" }])(
+  "skips a changed or started workflow %o", async change => {
+    await send("workflow_run", requested);
+    grant();
+    respond({ ...queued, ...change });
+    await processNextWebhook();
+    expect(http).toHaveBeenCalledTimes(4);
+    expect(await prisma.prediction.count()).toBe(0);
+    expect(await prisma.webhookDelivery.findFirst()).toMatchObject({ status: "PROCESSED" });
+  },
+);
 
 const revision = { ...pr, head: { ...pr.head, sha: first.head_sha },
   base: { ...pr.base, sha: "b".repeat(40) } };
