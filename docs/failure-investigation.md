@@ -167,6 +167,42 @@ causes and unsupported citations, including real IDs attached to the wrong
 claim. Never accept the source evidence from a client. This is an in-memory
 report with no provider-generated prose, persistence or UI.
 
+## O5 optional provider assistance
+
+The server supplies an optional [InvestigationProvider](../apps/web/lib/services/investigation-provider.ts)
+as the second argument to `investigateFailure`. The first argument is still
+the strict O1 selection. Never deserialize a provider, endpoint or credentials
+from user input. No live adapter is configured. Tests inject a synthetic provider.
+
+O4 remains the authoritative report. Without a provider, or when O4 returns
+unknown, no inference is requested. Otherwise the server projects fixed
+categories, limitations, source kinds and available timestamps into JSON.
+Aliases such as E1 are stable within that request and resolve to the original
+citations on the server. Repository identifiers, local record IDs, URLs, logs,
+names and arbitrary diagnostic text stay out of the prompt. Missing times
+remain null. A log line never inherits the timestamp of an unrelated step.
+
+The model can prioritize up to three distinct supplied findings or abstain.
+Each highlight must cite the exact ordered list of aliases for its category.
+One invalid highlight rejects the response. Only reviewed local explanations,
+checks and resolved citations reach the caller. The model cannot change the
+primary category, invent a cause, supply a confidence score or execute tools.
+The caller gets the original report plus an assistance status of validated
+or fallback. Fallback reasons exclude provider messages and response bodies.
+
+| Limit | Policy per investigation |
+| --- | --- |
+| Input | 8,192 UTF-8 bytes and 2,048 provider tokens including message overhead |
+| Output | 2,048 UTF-8 bytes and 256 provider tokens |
+| Generation | One call, five seconds, no retries or tools |
+
+Implementations must count tokens locally, enforce generation and streaming
+limits during transport and honor the abort signal. The caller additionally
+checks the completed response and stops waiting at the deadline. A timeout
+cannot guarantee that a remote service stopped billing. A live adapter still
+needs privacy, pricing, quota and retention review. Mock counts test limit
+handling and do not measure any model's actual token use or quality.
+
 ## Verification
 
 Use the isolated test database described in the repository setup. These tests
@@ -174,5 +210,6 @@ use synthetic records and require no GitHub or model credentials.
 
 ```powershell
 pnpm --filter web exec vitest run tests/unit/investigation.test.ts tests/unit/investigation-jobs.test.ts tests/unit/job-logs.test.ts tests/unit/failure-analysis.test.ts
+pnpm --filter web exec vitest run tests/unit/investigation-provider.test.ts
 pnpm --filter web exec vitest run --config vitest.integration.config.ts tests/integration/investigations.test.ts
 ```

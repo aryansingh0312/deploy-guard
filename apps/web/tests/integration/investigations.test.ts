@@ -65,7 +65,9 @@ it("does not reveal foreign, missing, successful or unfinished attempts", async 
   vi.stubGlobal("fetch", http);
   expect(await collectInvestigation(other)).toEqual({ status: "unavailable" });
   expect(await collectInvestigationWithLogs(other)).toEqual({ status: "unavailable" });
-  expect(await investigateFailure(other)).toEqual({ status: "unavailable" });
+  const provider = { countTokens: vi.fn(), generate: vi.fn() };
+  expect(await investigateFailure(other, provider)).toEqual({ status: "unavailable" });
+  expect(provider.generate).not.toHaveBeenCalled();
   expect(http).not.toHaveBeenCalled();
 });
 
@@ -116,7 +118,14 @@ it("reads one verified failure and cites only safe signals from that job", async
     callback(stream);
     return stream;
   });
-  const result = await investigateFailure(selection);
+  const provider = { countTokens: () => 80, generate: vi.fn().mockResolvedValue(JSON.stringify({
+    version: 1, highlights: [{ category: "typescript_error", evidenceIds: ["E1", "E2"] }],
+  })) };
+  const result = await investigateFailure(selection, provider);
+  expect(result).toMatchObject({ assistance: { status: "validated", highlights: [{
+    category: "typescript_error", evidenceIds: ["job:1234:2:67", "job:1234:2:67:line:2"],
+  }] } });
+  expect(provider.generate.mock.calls[0][0].context).not.toMatch(/fixture|private|SECRET|sig=|job:1234/);
   expect(result).toMatchObject({ report: {
     version: 2, method: "deterministic", category: "typescript_error",
     findings: [{ category: "typescript_error", evidenceIds: ["job:1234:2:67", "job:1234:2:67:line:2"] }],
