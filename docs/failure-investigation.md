@@ -239,6 +239,25 @@ suggested checks and gaps in coverage. A diagnostic does not establish the
 root cause. The current action uses deterministic analysis with no live
 provider. Reopening the same completed report preserves its original coverage.
 
+## O8 live check, 2026-12-23
+
+The [controlled run](https://github.com/aryansingh0312/deploy-guard/actions/runs/51379882613)
+ran one intentionally failing Python unittest on a temporary branch with
+no checkout and no token permissions. The branch was removed without merging.
+
+| Check | Observed result |
+| --- | --- |
+| Automatic ingestion | Failed. GitHub reported HTTP 502 and the replacement tunnel hostname failed public DNS resolution. No webhook delivery reached the database. |
+| Manual repository sync | Imported the completed failure, attempt 1. |
+| Evidence | Complete job metadata, scanned log, job 158746551881, step 2, line 46. Job and step matched the GitHub API. |
+| Classification | `failed_tests` matched the intentionally failed assertion. The report suggested a test check and left root cause unconfirmed. |
+| Reopen | One version 2 report passed evidence replay. The signed-in browser retained the finding and line after refresh. |
+
+This single positive example validates the deterministic path after manual
+sync. It does not measure general accuracy, abstention or live provider quality.
+Assistance was disabled. After regenerating Prisma, restart long-running
+development servers so the shared client includes new models.
+
 ## Verification
 
 Use the isolated test database described in the repository setup. These tests
