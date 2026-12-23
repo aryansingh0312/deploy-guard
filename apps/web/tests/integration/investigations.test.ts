@@ -3,6 +3,7 @@ import { Readable } from "node:stream";
 import { afterEach, expect, it, vi } from "vitest";
 import { collectInvestigation, collectInvestigationWithLogs, getInvestigation } from "@/lib/dal/investigations";
 import { getGitHubAppConfig } from "@/lib/github/config";
+import { investigateFailure } from "@/lib/services/investigation.service";
 import { prisma } from "@/lib/prisma";
 import { authenticateAs, createWorkspaceFixture } from "../helpers/fixtures";
 
@@ -64,6 +65,7 @@ it("does not reveal foreign, missing, successful or unfinished attempts", async 
   vi.stubGlobal("fetch", http);
   expect(await collectInvestigation(other)).toEqual({ status: "unavailable" });
   expect(await collectInvestigationWithLogs(other)).toEqual({ status: "unavailable" });
+  expect(await investigateFailure(other)).toEqual({ status: "unavailable" });
   expect(http).not.toHaveBeenCalled();
 });
 
@@ -114,7 +116,13 @@ it("reads one verified failure and cites only safe signals from that job", async
     callback(stream);
     return stream;
   });
-  const result = await collectInvestigationWithLogs(selection);
+  const result = await investigateFailure(selection);
+  expect(result).toMatchObject({ report: {
+    version: 2, method: "deterministic", category: "typescript_error",
+    findings: [{ category: "typescript_error", evidenceIds: ["job:1234:2:67", "job:1234:2:67:line:2"] }],
+    locations: [{ jobEvidenceId: "job:1234:2:67", stepEvidenceIds: ["job:1234:2:67:step:2"] }],
+    unknowns: ["root_cause"], plausibleCauses: [],
+  } });
   expect(result).toMatchObject({ log: { status: "scanned", jobEvidenceId: "job:1234:2:67",
     signals: [{ id: "job:1234:2:67:line:2", code: "typescript_error", line: 2 }] } });
   expect(JSON.stringify(result)).not.toMatch(/fixture|private|SECRET|sig=/);
@@ -128,8 +136,9 @@ it("rejects caller-selected jobs and preserves job facts on log denial", async (
     .toEqual({ status: "invalid_selection" });
   expect(http).not.toHaveBeenCalled();
   http.mockResolvedValueOnce(Response.json(jobs)).mockResolvedValueOnce(new Response(null, { status: 403 }));
-  expect(await collectInvestigationWithLogs(selection)).toMatchObject({
+  expect(await investigateFailure(selection)).toMatchObject({
     jobs: { status: "complete" }, log: { status: "unavailable" },
+    report: { version: 2, category: "unknown", limitations: ["log_unavailable"] },
   });
   expect(storage).not.toHaveBeenCalled();
 });

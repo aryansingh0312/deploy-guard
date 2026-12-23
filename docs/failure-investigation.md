@@ -135,12 +135,44 @@ a cause or authorize an action. This is unsuitable as a general text sanitizer.
 Raw bytes exist transiently in memory. No log storage, model calls or UI
 changes are part of this step.
 
+## O4 deterministic analysis
+
+Call the server-only [investigateFailure](../apps/web/lib/services/investigation.service.ts)
+with the same strict O1 input. It runs the authorized O3 collector once, passes
+through invalid or unavailable selections, and replaces the run-only summary
+with a version 2 deterministic report. The returned status remains limited.
+The response retains the run, jobs and filtered signals next to the report
+so citations resolve against the exact attempt, including available timestamps.
+
+The [analyzer](../apps/web/lib/ci/failure-analysis.ts) applies these rules in order.
+
+1. A GitHub timeout on the run, a failed job or a failed step takes precedence.
+   Cite the first verified timeout in traversal order.
+2. Keep each specific diagnostic category once, in physical log order. Cite
+   the job and first matching line. Repetition does not increase confidence.
+3. A nonzero exit alone gives an unknown category. Missing logs, unmatched
+   lines and incomplete coverage have explicit limitations. No signal proves
+   a cause, so plausible causes stay empty and root cause remains unknown.
+
+The primary category selects which check to show first. All findings have
+reviewed observations and matching cited checks. Log lines belong to a job.
+The separate location list identifies up to five failed jobs and five failed
+steps per job without claiming a particular step emitted a diagnostic.
+Any truncation is disclosed. For example, a TypeScript signal and a failed
+step in the same job can both be cited, but timing alone cannot connect them.
+
+Use `matchesFailureReport` with trusted collected evidence to verify a
+candidate deterministic report by replay. This catches changed text, invented
+causes and unsupported citations, including real IDs attached to the wrong
+claim. Never accept the source evidence from a client. This is an in-memory
+report with no provider-generated prose, persistence or UI.
+
 ## Verification
 
 Use the isolated test database described in the repository setup. These tests
 use synthetic records and require no GitHub or model credentials.
 
 ```powershell
-pnpm --filter web exec vitest run tests/unit/investigation.test.ts tests/unit/investigation-jobs.test.ts tests/unit/job-logs.test.ts
+pnpm --filter web exec vitest run tests/unit/investigation.test.ts tests/unit/investigation-jobs.test.ts tests/unit/job-logs.test.ts tests/unit/failure-analysis.test.ts
 pnpm --filter web exec vitest run --config vitest.integration.config.ts tests/integration/investigations.test.ts
 ```
