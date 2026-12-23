@@ -1,6 +1,8 @@
 import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { getOrCreateInvestigation, getSavedInvestigation } from "@/lib/dal/saved-investigations";
 import { Readable } from "node:stream";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Investigation } from "@/app/(workspace)/dashboard/investigator/investigation";
 import { afterEach, expect, it, vi } from "vitest";
 import { collectInvestigation, collectInvestigationWithLogs, getInvestigation } from "@/lib/dal/investigations";
 import { getGitHubAppConfig } from "@/lib/github/config";
@@ -110,6 +112,17 @@ const jobs = { total_count: 1, jobs: [{ id: 67, run_id: 1234, run_attempt: 2,
     { number: 2, status: "completed", conclusion: "failure", name: "SECRET=synthetic" },
   ] }] };
 
+it("renders the investigator without collecting evidence on navigation", async () => {
+  const { selection, http } = await connectedAttempt();
+  const query = { ...selection, attempt: "2" };
+  const html = renderToStaticMarkup(await Investigation({ searchParams: Promise.resolve(query) }));
+  expect(html).toContain("Start investigation");
+  const invalid = await Investigation({ searchParams: Promise.resolve({ ...query, attempt: ["2", "3"] }) });
+  expect(renderToStaticMarkup(invalid)).toContain("Select a failed");
+  expect(http).not.toHaveBeenCalled();
+  expect(await prisma.investigation.count()).toBe(0);
+});
+
 it("reads one verified failure and cites only safe signals from that job", async () => {
   const { selection, http } = await connectedAttempt();
   const location = "https://productionresultssa1.blob.core.windows.net/log?sig=fixture";
@@ -126,6 +139,13 @@ it("reads one verified failure and cites only safe signals from that job", async
   })) };
   const result = await getOrCreateInvestigation(selection, provider);
   expect(await getSavedInvestigation(selection)).toEqual(result);
+  const html = renderToStaticMarkup(await Investigation({
+    searchParams: Promise.resolve({ ...selection, attempt: "2" }),
+  }));
+  expect(html).toContain("Job 67 · line 2");
+  expect(html).toContain("Next check");
+  expect(html).toContain("Root cause unconfirmed");
+  expect(html).not.toMatch(/Start investigation|SECRET|fixture|private/);
   expect(await getOrCreateInvestigation(selection, provider)).toEqual(result);
   expect(provider.generate).toHaveBeenCalledTimes(1);
   expect(http).toHaveBeenCalledTimes(6);

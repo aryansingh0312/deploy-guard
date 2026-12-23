@@ -225,6 +225,20 @@ recompute the version 2 report and reconstruct highlights from local text.
 Inconsistent reports return `unavailable`. Bump the report version when
 changing analysis semantics so old results cannot be silently reinterpreted.
 
+## O7 dashboard
+
+Open **Failure investigator** at `/dashboard/investigator` and choose
+failures or timeouts. In CI History, **Investigate** opens the selected
+completed attempt using its repository ID, GitHub run ID and attempt number.
+Opening the page only reads saved data. A Server Action reauthorizes
+**Start investigation** and **Retry investigation** through the O6 DAL.
+**Check progress** refreshes the read without starting another collection.
+
+The dashboard shows observations, cited job and line numbers where available,
+suggested checks and gaps in coverage. A diagnostic does not establish the
+root cause. The current action uses deterministic analysis with no live
+provider. Reopening the same completed report preserves its original coverage.
+
 ## Verification
 
 Use the isolated test database described in the repository setup. These tests

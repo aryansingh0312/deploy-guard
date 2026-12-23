@@ -1,4 +1,5 @@
 
+import Link from "next/link";
 import {
     Workflow,
     GitBranch,
@@ -108,6 +109,21 @@ export function WorkflowTable({
                                                     {" · "}
                                                     Attempt {run.attempt}
                                                 </p>
+                                                {run.status === "COMPLETED" &&
+                                                    (run.conclusion === "FAILURE" || run.conclusion === "TIMED_OUT") && (
+                                                    <Link
+                                                        prefetch={false}
+                                                        className="text-sm font-medium text-primary underline-offset-4 hover:underline"
+                                                        href={{ pathname: "/dashboard/investigator", query: {
+                                                            repositoryId: run.repository.id,
+                                                            githubRunId: run.githubRunId,
+                                                            attempt: run.attempt,
+                                                        } }}
+                                                    >
+                                                        Investigate
+                                                        <span className="sr-only"> run {run.githubRunId} attempt {run.attempt}</span>
+                                                    </Link>
+                                                )}
                                             </div>
                                         </div>
                                     </TableCell>

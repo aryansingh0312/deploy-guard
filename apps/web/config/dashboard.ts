@@ -64,7 +64,7 @@ export const dashboardNavigation: NavigationGroup[] = [
         icon: Network,
       },
       {
-        title: "AI investigator",
+        title: "Failure investigator",
         href: "/dashboard/investigator",
         icon: Sparkles,
       },
