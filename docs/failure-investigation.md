@@ -96,12 +96,51 @@ After collection the DAL checks the local binding, membership and exact run
 again. An access change discards the result. A provider failure with unchanged
 local access preserves the stored report. No job evidence is persisted.
 
+## O3 opt-in log evidence
+
+Call the server-only `collectInvestigationWithLogs` with the same strict O1
+selection. Existing O1 and O2 callers never request logs. After O2 authorization
+and verification, use only the first failed or timed-out job in provider order.
+This choice limits exposure and latency. Other jobs may contain relevant
+evidence. Recheck local access before retrieval and again before returning.
+
+The [job log API](https://docs.github.com/en/rest/actions/workflow-jobs#download-job-logs-for-a-workflow-run)
+returns a temporary download location. Send installation credentials only to
+the repository endpoint on api.github.com. Validate the single redirect and
+use a separate HTTPS request without credentials or automatic redirects.
+The destination policy accepts results-receiver.actions.githubusercontent.com,
+pipelines.actions.githubusercontent.com and numbered productionresultssa
+accounts on blob.core.windows.net. This is a deliberately narrow local policy.
+Other legitimate storage hosts may be rejected. Never log signed URLs.
+
+The two log requests share a ten-second deadline. Discard responses over
+512 KiB, incomplete bodies, invalid UTF-8, NUL bytes and compressed data.
+Inspect up to 10,000 physical lines, skipping lines over 4,096 UTF-16 code
+units. Return at most 12 signals. A line reference counts from 1 and extends
+the job citation, for example `job:1234:2:67:line:9`.
+
+| Log status | Meaning |
+| --- | --- |
+| scanned | The scan finished. An empty signal list means no recognized match. |
+| partial | Line count, line length or signal limits prevented full inspection. |
+| unavailable | No eligible job, denied access, expired link, failed download or unsupported response. |
+
+The scanner discards suspect lines and environment or private key blocks.
+The stronger safeguard is the output shape. Only fixed codes and line
+numbers can leave the scanner. No raw or redacted excerpts, filenames,
+commands or URLs enter the report. Signals cover TypeScript diagnostics,
+failed tests, dependency resolution, access denial and nonzero process exits.
+Patterns can miss real errors or match fabricated text. They cannot establish
+a cause or authorize an action. This is unsuitable as a general text sanitizer.
+Raw bytes exist transiently in memory. No log storage, model calls or UI
+changes are part of this step.
+
 ## Verification
 
 Use the isolated test database described in the repository setup. These tests
 use synthetic records and require no GitHub or model credentials.
 
 ```powershell
-pnpm --filter web exec vitest run tests/unit/investigation.test.ts tests/unit/investigation-jobs.test.ts
+pnpm --filter web exec vitest run tests/unit/investigation.test.ts tests/unit/investigation-jobs.test.ts tests/unit/job-logs.test.ts
 pnpm --filter web exec vitest run --config vitest.integration.config.ts tests/integration/investigations.test.ts
 ```

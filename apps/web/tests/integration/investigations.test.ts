@@ -1,12 +1,15 @@
 import { generateKeyPairSync } from "node:crypto";
+import { Readable } from "node:stream";
 import { afterEach, expect, it, vi } from "vitest";
-import { collectInvestigation, getInvestigation } from "@/lib/dal/investigations";
+import { collectInvestigation, collectInvestigationWithLogs, getInvestigation } from "@/lib/dal/investigations";
 import { getGitHubAppConfig } from "@/lib/github/config";
 import { prisma } from "@/lib/prisma";
 import { authenticateAs, createWorkspaceFixture } from "../helpers/fixtures";
 
 vi.mock("@/lib/github/config", () => ({ getGitHubAppConfig: vi.fn() }));
-afterEach(() => { vi.unstubAllGlobals(); });
+const storage = vi.hoisted(() => vi.fn());
+vi.mock("node:https", () => ({ get: storage }));
+afterEach(() => { vi.unstubAllGlobals(); storage.mockReset(); });
 
 async function setup() {
   const { user, workspace, repository } = await createWorkspaceFixture("investigator");
@@ -60,6 +63,7 @@ it("does not reveal foreign, missing, successful or unfinished attempts", async 
   const http = vi.fn();
   vi.stubGlobal("fetch", http);
   expect(await collectInvestigation(other)).toEqual({ status: "unavailable" });
+  expect(await collectInvestigationWithLogs(other)).toEqual({ status: "unavailable" });
   expect(http).not.toHaveBeenCalled();
 });
 
@@ -98,6 +102,46 @@ const jobs = { total_count: 1, jobs: [{ id: 67, run_id: 1234, run_attempt: 2,
   head_sha: metadata.headSha, status: "completed", conclusion: "failure", steps: [
     { number: 2, status: "completed", conclusion: "failure", name: "SECRET=synthetic" },
   ] }] };
+
+it("reads one verified failure and cites only safe signals from that job", async () => {
+  const { selection, http } = await connectedAttempt();
+  const location = "https://productionresultssa1.blob.core.windows.net/log?sig=fixture";
+  http.mockResolvedValueOnce(Response.json(jobs))
+    .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location } }));
+  storage.mockImplementationOnce((_url, _options, callback) => {
+    const stream = Object.assign(Readable.from([Buffer.from("SECRET=fixture\nerror TS2322: private")]),
+      { complete: true, statusCode: 200, headers: {} });
+    callback(stream);
+    return stream;
+  });
+  const result = await collectInvestigationWithLogs(selection);
+  expect(result).toMatchObject({ log: { status: "scanned", jobEvidenceId: "job:1234:2:67",
+    signals: [{ id: "job:1234:2:67:line:2", code: "typescript_error", line: 2 }] } });
+  expect(JSON.stringify(result)).not.toMatch(/fixture|private|SECRET|sig=/);
+  expect(http.mock.calls[5][0]).toBe("https://api.github.com/repos/dev/demo/actions/jobs/67/logs");
+  expect(storage).toHaveBeenCalledTimes(1);
+});
+
+it("rejects caller-selected jobs and preserves job facts on log denial", async () => {
+  const { selection, http } = await connectedAttempt();
+  expect(await collectInvestigationWithLogs({ ...selection, jobId: "99" }))
+    .toEqual({ status: "invalid_selection" });
+  expect(http).not.toHaveBeenCalled();
+  http.mockResolvedValueOnce(Response.json(jobs)).mockResolvedValueOnce(new Response(null, { status: 403 }));
+  expect(await collectInvestigationWithLogs(selection)).toMatchObject({
+    jobs: { status: "complete" }, log: { status: "unavailable" },
+  });
+  expect(storage).not.toHaveBeenCalled();
+});
+
+it("withholds the entire result if repository access changes during log retrieval", async () => {
+  const { selection, http } = await connectedAttempt();
+  http.mockResolvedValueOnce(Response.json(jobs)).mockImplementationOnce(async () => {
+    await prisma.repository.update({ where: { id: selection.repositoryId }, data: { githubInstallationId: null } });
+    return new Response(null, { status: 404 });
+  });
+  expect(await collectInvestigationWithLogs(selection)).toEqual({ status: "unavailable" });
+});
 
 it("scopes the token and both provider reads to the selected repository and retry", async () => {
   const { selection, http } = await connectedAttempt();

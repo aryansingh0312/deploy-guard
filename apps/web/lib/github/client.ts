@@ -3,6 +3,7 @@ import "server-only";
 import { sign } from "node:crypto";
 import { z } from "zod";
 import { getGitHubAppConfig } from "./config";
+import { readJobSignals } from "./job-logs";
 
 type Config = ReturnType<typeof getGitHubAppConfig>;
 
@@ -278,6 +279,7 @@ async function repositoryReader(token: string, githubId: string, ownerId: string
       defaultBranch: repo.default_branch, isPrivate: repo.private },
     read: (path: string, maxBytes?: number) => retryRead(() =>
       fetchJson("https://api.github.com/repos/" + repo.full_name + path, { headers }, maxBytes)),
+    readJobSignals: (jobId: string) => readJobSignals(repo.full_name, jobId, headers),
   };
 }
 
