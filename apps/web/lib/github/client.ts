@@ -68,14 +68,33 @@ async function request(config: Config, path: AppPath, metadataOnly = false, repo
   });
 }
 
-async function fetchJson(url: string, init: RequestInit): Promise<unknown> {
+async function fetchJson(url: string, init: RequestInit, maxBytes?: number): Promise<unknown> {
   const signal = AbortSignal.timeout(10_000);
   try {
     const response = await fetch(url, {
       ...init, cache: "no-store", redirect: "error", signal,
     });
     if (!response.ok) throw responseError(response);
-    return await response.json();
+    if (maxBytes === undefined) return await response.json();
+    const reader = response.body?.getReader();
+    if (!reader) throw new GitHubApiError("Missing GitHub response.");
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > maxBytes) {
+          await reader.cancel();
+          throw new GitHubApiError("GitHub response too large.");
+        }
+        chunks.push(value);
+      }
+      return JSON.parse(Buffer.concat(chunks, size).toString("utf8"));
+    } finally {
+      reader.releaseLock();
+    }
   } catch (error) {
     if (error instanceof GitHubApiError) throw error;
     if (signal.aborted) throw new GitHubApiError("GitHub request timed out.", undefined, undefined, true);
@@ -257,8 +276,8 @@ async function repositoryReader(token: string, githubId: string, ownerId: string
   return {
     metadata: { name: repo.name, fullName: repo.full_name, description: repo.description,
       defaultBranch: repo.default_branch, isPrivate: repo.private },
-    read: (path: string) => retryRead(() =>
-      fetchJson("https://api.github.com/repos/" + repo.full_name + path, { headers })),
+    read: (path: string, maxBytes?: number) => retryRead(() =>
+      fetchJson("https://api.github.com/repos/" + repo.full_name + path, { headers }, maxBytes)),
   };
 }
 

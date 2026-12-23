@@ -1,7 +1,12 @@
-import { expect, it } from "vitest";
-import { getInvestigation } from "@/lib/dal/investigations";
+import { generateKeyPairSync } from "node:crypto";
+import { afterEach, expect, it, vi } from "vitest";
+import { collectInvestigation, getInvestigation } from "@/lib/dal/investigations";
+import { getGitHubAppConfig } from "@/lib/github/config";
 import { prisma } from "@/lib/prisma";
 import { authenticateAs, createWorkspaceFixture } from "../helpers/fixtures";
+
+vi.mock("@/lib/github/config", () => ({ getGitHubAppConfig: vi.fn() }));
+afterEach(() => { vi.unstubAllGlobals(); });
 
 async function setup() {
   const { user, workspace, repository } = await createWorkspaceFixture("investigator");
@@ -52,4 +57,85 @@ it("does not reveal foreign, missing, successful or unfinished attempts", async 
   }
   expect(await getInvestigation({ ...other, workspaceId: foreign.workspace.id }))
     .toEqual({ status: "invalid_selection" });
+  const http = vi.fn();
+  vi.stubGlobal("fetch", http);
+  expect(await collectInvestigation(other)).toEqual({ status: "unavailable" });
+  expect(http).not.toHaveBeenCalled();
+});
+
+const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+
+async function connectedAttempt() {
+  const selection = { ...await setup(), attempt: 2 };
+  const repo = await prisma.repository.findUniqueOrThrow({ where: { id: selection.repositoryId } });
+  const binding = await prisma.gitHubInstallation.create({ data: {
+    workspaceId: repo.workspaceId, installationId: "101", accountId: "42", accountLogin: "dev",
+    accountType: "USER", lastVerifiedAt: new Date(), status: "ACTIVE",
+  } });
+  await prisma.repository.update({ where: { id: repo.id }, data: {
+    githubId: "51", githubInstallationId: binding.id,
+  } });
+  await prisma.workflowRun.create({ data: { ...selection, ...metadata } });
+  vi.mocked(getGitHubAppConfig).mockReturnValue({
+    privateKey, appId: "123", clientId: "fixture", slug: "fixture", clientSecret: "unused",
+  });
+  const http = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", http);
+  const repository = { id: 51, owner: { id: 42 }, name: "demo", full_name: "dev/demo",
+    description: null, default_branch: "main", private: true };
+  for (const data of [
+    { id: 101, app_id: 123, target_type: "User", suspended_at: null,
+      account: { id: 42, login: "dev", type: "User" } },
+    { token: "temporary", expires_at: new Date(Date.now() + 3600000).toISOString() },
+    { total_count: 1, repositories: [repository] },
+    { id: 1234, repository, run_attempt: 2, head_sha: metadata.headSha,
+      status: "completed", conclusion: "failure" },
+  ]) http.mockResolvedValueOnce(Response.json(data));
+  return { selection, http };
+}
+
+const jobs = { total_count: 1, jobs: [{ id: 67, run_id: 1234, run_attempt: 2,
+  head_sha: metadata.headSha, status: "completed", conclusion: "failure", steps: [
+    { number: 2, status: "completed", conclusion: "failure", name: "SECRET=synthetic" },
+  ] }] };
+
+it("scopes the token and both provider reads to the selected repository and retry", async () => {
+  const { selection, http } = await connectedAttempt();
+  http.mockResolvedValueOnce(Response.json(jobs));
+  const result = await collectInvestigation(selection);
+  expect(result).toMatchObject({ jobs: { status: "complete", failures: [
+    { failedSteps: [{ id: "job:1234:2:67:step:2" }] },
+  ] } });
+  expect(JSON.stringify(result)).not.toMatch(/SECRET|temporary/);
+  expect(JSON.parse(String(http.mock.calls[1][1]?.body)).repository_ids).toEqual([51]);
+  const path = "https://api.github.com/repos/dev/demo/actions/runs/1234/attempts/2";
+  expect(http.mock.calls.slice(3).map(([url]) => String(url))).toEqual([path, path + "/jobs?per_page=100"]);
+});
+
+it("does not contact GitHub for a suspended installation", async () => {
+  const { selection, http } = await connectedAttempt();
+  await prisma.gitHubInstallation.update({ where: { installationId: "101" }, data: { status: "SUSPENDED" } });
+  expect(await collectInvestigation(selection)).toMatchObject({
+    status: "limited", jobs: { status: "unavailable" },
+  });
+  expect(http).not.toHaveBeenCalled();
+});
+
+it("discards job evidence after mid-request unlinking", async () => {
+  const { selection, http } = await connectedAttempt();
+  http.mockImplementationOnce(async () => {
+    await prisma.repository.update({ where: { id: selection.repositoryId }, data: { githubInstallationId: null } });
+    return Response.json(jobs);
+  });
+  expect(await collectInvestigation(selection)).toEqual({ status: "unavailable" });
+  expect(http).toHaveBeenCalledTimes(5);
+});
+
+it.each([403, 200])("preserves local facts on denial or oversized JSON (%i)", async status => {
+  const { selection, http } = await connectedAttempt();
+  http.mockResolvedValueOnce(Response.json({ ...jobs, padding: "x".repeat(1024 * 1024) }, { status }));
+  expect(await collectInvestigation(selection)).toMatchObject({
+    status: "limited", jobs: { status: "unavailable" }, report: { plausibleCauses: [] },
+  });
+  expect(http).toHaveBeenCalledTimes(5);
 });

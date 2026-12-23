@@ -1,4 +1,4 @@
-# Failure investigation contract v1
+# Failure investigation
 
 O1 reads one stored GitHub Actions attempt and produces a limited, deterministic
 report. This is retrospective. It does not modify the pre-run assessment or ML
@@ -61,12 +61,47 @@ Withhold uncertain content. An embedded instruction cannot authorize tools,
 code changes, deployments or retries. Keep reference resolution server-side
 and recheck workspace access on every read.
 
+## O2 job and step evidence
+
+Use `getInvestigation` for a local report. The server-only
+`collectInvestigation` adds a separate `jobs` field on eligible attempts.
+The original v1 report remains limited to the stored run. A failed step
+locates a symptom and cannot establish the underlying cause.
+
+Live collection requires the existing repository:connect permission for
+GitHub App access. The collector rechecks membership and the active user
+installation, obtains a repository-scoped token and verifies the grant.
+It checks the selected repository ID, run ID, attempt, commit SHA and
+conclusion against the completed GitHub attempt. The second read uses
+[GitHub's attempt-specific jobs endpoint](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt).
+Each job must match the run and SHA. A supplied run_attempt must also match.
+When omitted, attempt identity comes from the fixed endpoint.
+
+Both evidence reads use the existing ten-second per-request timeout and no
+redirects or retries. The attempt response is capped at 256 KiB and the jobs
+response at 1 MiB, enforced while streaming. Inspect one page of at most 100
+jobs and at most 100 steps per job. Retain only failure and timeout facts,
+UTC timestamps when available, job IDs and step numbers in memory.
+Job citations use `job:<run>:<attempt>:<job>` and step citations append
+`:step:<number>`. Resolve these only within the authorized investigation.
+No provider names, URLs or logs enter the returned evidence.
+
+| Jobs status | Meaning |
+| --- | --- |
+| complete | All listed jobs fit on one page and every failed job has a failed step |
+| partial | More jobs exist, a failed step is missing, or no failing job was identified |
+| unavailable | No active installation, empty page, provider error, oversized response or inconsistent evidence |
+
+After collection the DAL checks the local binding, membership and exact run
+again. An access change discards the result. A provider failure with unchanged
+local access preserves the stored report. No job evidence is persisted.
+
 ## Verification
 
 Use the isolated test database described in the repository setup. These tests
 use synthetic records and require no GitHub or model credentials.
 
 ```powershell
-pnpm --filter web exec vitest run tests/unit/investigation.test.ts
+pnpm --filter web exec vitest run tests/unit/investigation.test.ts tests/unit/investigation-jobs.test.ts
 pnpm --filter web exec vitest run --config vitest.integration.config.ts tests/integration/investigations.test.ts
 ```
