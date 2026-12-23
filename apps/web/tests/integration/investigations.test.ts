@@ -1,4 +1,5 @@
-import { generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync, randomUUID } from "node:crypto";
+import { getOrCreateInvestigation, getSavedInvestigation } from "@/lib/dal/saved-investigations";
 import { Readable } from "node:stream";
 import { afterEach, expect, it, vi } from "vitest";
 import { collectInvestigation, collectInvestigationWithLogs, getInvestigation } from "@/lib/dal/investigations";
@@ -67,6 +68,8 @@ it("does not reveal foreign, missing, successful or unfinished attempts", async 
   expect(await collectInvestigationWithLogs(other)).toEqual({ status: "unavailable" });
   const provider = { countTokens: vi.fn(), generate: vi.fn() };
   expect(await investigateFailure(other, provider)).toEqual({ status: "unavailable" });
+  expect(await getSavedInvestigation(other)).toEqual({ status: "unavailable" });
+  expect(await getOrCreateInvestigation(other, provider)).toEqual({ status: "unavailable" });
   expect(provider.generate).not.toHaveBeenCalled();
   expect(http).not.toHaveBeenCalled();
 });
@@ -121,7 +124,14 @@ it("reads one verified failure and cites only safe signals from that job", async
   const provider = { countTokens: () => 80, generate: vi.fn().mockResolvedValue(JSON.stringify({
     version: 1, highlights: [{ category: "typescript_error", evidenceIds: ["E1", "E2"] }],
   })) };
-  const result = await investigateFailure(selection, provider);
+  const result = await getOrCreateInvestigation(selection, provider);
+  expect(await getSavedInvestigation(selection)).toEqual(result);
+  expect(await getOrCreateInvestigation(selection, provider)).toEqual(result);
+  expect(provider.generate).toHaveBeenCalledTimes(1);
+  expect(http).toHaveBeenCalledTimes(6);
+  const row = await prisma.investigation.findFirstOrThrow();
+  expect(row.highlights).toEqual(["typescript_error"]);
+  expect(JSON.stringify(row)).not.toMatch(/fixture|private|SECRET|sig=|temporary/);
   expect(result).toMatchObject({ assistance: { status: "validated", highlights: [{
     category: "typescript_error", evidenceIds: ["job:1234:2:67", "job:1234:2:67:line:2"],
   }] } });
@@ -137,6 +147,36 @@ it("reads one verified failure and cites only safe signals from that job", async
   expect(JSON.stringify(result)).not.toMatch(/fixture|private|SECRET|sig=/);
   expect(http.mock.calls[5][0]).toBe("https://api.github.com/repos/dev/demo/actions/jobs/67/logs");
   expect(storage).toHaveBeenCalledTimes(1);
+});
+
+it("shares one claim across concurrent requests and persists the fallback", async () => {
+  const { selection, http } = await connectedAttempt();
+  http.mockResolvedValueOnce(Response.json(jobs)).mockResolvedValueOnce(new Response(null, { status: 403 }));
+  const results = await Promise.all(Array.from({ length: 3 }, () => getOrCreateInvestigation(selection)));
+  expect(results.some(r => r.status === "limited")).toBe(true);
+  expect(results.every(r => r.status === "limited" || r.status === "running")).toBe(true);
+  expect(await getSavedInvestigation(selection)).toMatchObject({ assistance: { status: "fallback" } });
+  expect(await prisma.investigation.count()).toBe(1);
+  expect(http).toHaveBeenCalledTimes(6);
+});
+
+it("recovers expired claims, isolates attempts and refuses altered reports", async () => {
+  const selection = await setup();
+  const run = await prisma.workflowRun.create({ data: { ...selection, ...metadata } });
+  const retry = { ...selection, attempt: 2 };
+  await prisma.workflowRun.create({ data: { ...retry, ...metadata } });
+  const key = { workflowRunId: run.id, version: 2 };
+  await prisma.investigation.create({ data: {
+    ...key, status: "RUNNING", claimId: randomUUID(), expiresAt: new Date(Date.now() - 1000),
+  } });
+  expect(await getSavedInvestigation(selection)).toEqual({ status: "failed" });
+  expect(await getOrCreateInvestigation(selection)).toMatchObject({ status: "limited" });
+  expect(await getSavedInvestigation(retry)).toEqual({ status: "missing" });
+  await prisma.investigation.update({ where: { workflowRunId_version: key },
+    data: { report: { version: 2, summary: "untrusted" } } });
+  expect(await getSavedInvestigation(selection)).toEqual({ status: "unavailable" });
+  await prisma.repository.delete({ where: { id: selection.repositoryId } });
+  expect(await prisma.investigation.count()).toBe(0);
 });
 
 it("rejects caller-selected jobs and preserves job facts on log denial", async () => {

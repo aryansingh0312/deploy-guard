@@ -466,9 +466,29 @@ model WorkflowRun {
   createdAt     DateTime            @default(now())
   updatedAt     DateTime            @updatedAt
 
-  repository Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  repository     Repository      @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  investigations Investigation[]
 
   @@unique([repositoryId, githubRunId, attempt])
   @@index([repositoryId, createdAt])
   @@index([repositoryId, conclusion])
+}
+
+model Investigation {
+  workflowRunId  String
+  version        Int
+  status         String
+  claimId        String?   @db.Uuid
+  expiresAt      DateTime?
+  evidence       Json?
+  report         Json?
+  providerStatus String?
+  fallbackReason String?
+  highlights     String[]  @default([])
+  createdAt      DateTime  @default(now())
+  finishedAt     DateTime?
+
+  workflowRun WorkflowRun @relation(fields: [workflowRunId], references: [id], onDelete: Cascade)
+
+  @@id([workflowRunId, version])
 }

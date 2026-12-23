@@ -22,10 +22,11 @@ export interface InvestigationProvider {
   }): Promise<string>;
 }
 
+const categorySchema = z.enum(["timeout", "typescript_error", "failed_tests", "dependency_resolution", "permission_denied"]);
 const output = z.strictObject({
   version: z.literal(1),
   highlights: z.array(z.strictObject({
-    category: z.enum(["timeout", "typescript_error", "failed_tests", "dependency_resolution", "permission_denied"]),
+    category: categorySchema,
     evidenceIds: z.array(z.string().regex(/^E[1-9][0-9]?$/)).min(1).max(2),
   })).max(3),
 });
@@ -94,8 +95,31 @@ function validate(raw: string, report: Report, refs: string[][]) {
   return highlights;
 }
 
-type Reason = "disabled" | "insufficient_evidence" | "budget" | "timeout" |
-  "provider_error" | "invalid_output" | "abstained";
+const fallbackReason = z.enum(["disabled", "insufficient_evidence", "budget", "timeout",
+  "provider_error", "invalid_output", "abstained"]);
+type Reason = z.infer<typeof fallbackReason>;
+
+// Saved highlights contain only category keys. Resolve their text and
+// citations again against the verified report, never stored model prose.
+export function restoreAssistance(report: Report, saved: {
+  providerStatus: string | null; fallbackReason: string | null; highlights: string[];
+}) {
+  if (saved.providerStatus === "fallback" && !saved.highlights.length) {
+    const reason = fallbackReason.safeParse(saved.fallbackReason);
+    return reason.success ? { status: "fallback", reason: reason.data } as const : null;
+  }
+  const keys = z.array(categorySchema).min(1).max(3).safeParse(saved.highlights);
+  if (saved.providerStatus !== "validated" || saved.fallbackReason !== null || !keys.success ||
+      new Set(keys.data).size !== keys.data.length) return null;
+  const highlights = [];
+  for (const category of keys.data) {
+    const index = report.findings.findIndex(f => f.category === category);
+    if (index < 0) return null;
+    highlights.push({ category, explanation: explanations[category],
+      check: report.suggestedChecks[index].text, evidenceIds: report.findings[index].evidenceIds });
+  }
+  return { status: "validated", highlights } as const;
+}
 
 export async function explainFailure(source: FailureEvidence, provider?: InvestigationProvider) {
   const report = analyzeFailure(source);

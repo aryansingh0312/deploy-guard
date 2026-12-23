@@ -203,6 +203,28 @@ cannot guarantee that a remote service stopped billing. A live adapter still
 needs privacy, pricing, quota and retention review. Mock counts test limit
 handling and do not measure any model's actual token use or quality.
 
+## O6 saved investigations
+
+The [saved investigation DAL](../apps/web/lib/dal/saved-investigations.ts)
+resolves the current workspace and exact failed or timed-out attempt.
+`getSavedInvestigation` requires `repository:read` and uses only PostgreSQL.
+`getOrCreateInvestigation` requires `repository:connect` and reuses a finished
+report even when evidence was incomplete or assistance fell back. There is
+no manual refresh yet. Deleting the workflow attempt cascades to its reports.
+
+The primary key combines the workflow attempt's local ID and report version.
+One caller claims the row for three minutes. Other callers can see progress
+without holding a transaction open during collection. A later request can
+reclaim failed or expired work. The claim ID and expiry guard the final write.
+Overlapping external calls remain possible if a worker outlives its lease.
+
+Only structured evidence, the deterministic report, category keys and
+bounded status codes survive collection. Raw logs, signed links, prompts
+and provider responses stay out of the record. Reads validate the evidence,
+recompute the version 2 report and reconstruct highlights from local text.
+Inconsistent reports return `unavailable`. Bump the report version when
+changing analysis semantics so old results cannot be silently reinterpreted.
+
 ## Verification
 
 Use the isolated test database described in the repository setup. These tests
