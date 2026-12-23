@@ -69,7 +69,28 @@ async function request(config: Config, path: AppPath, metadataOnly = false, repo
   });
 }
 
-async function fetchJson(url: string, init: RequestInit, maxBytes?: number): Promise<unknown> {
+// Delivery IDs exceed Number.MAX_SAFE_INTEGER. Preserve their decimal spelling
+// from the list response without changing numeric fields inside signed payloads.
+export async function readAppDeliveries(id?: string) {
+  if (id !== undefined && !/^[1-9]\d{0,19}$/.test(id)) throw new Error("Invalid delivery ID");
+  const suffix = id === undefined ? "?per_page=30" : "/" + id;
+  return fetchJson("https://api.github.com/app/hook/deliveries" + suffix, {
+    headers: {
+      Accept: "application/vnd.github+json",
+      Authorization: "Bearer " + appJwt(getGitHubAppConfig()),
+      "User-Agent": "DeployGuard",
+      "X-GitHub-Api-Version": "2026-03-10",
+    },
+  }, 2 * 1024 * 1024, id === undefined ? parseDeliveryList : undefined);
+}
+
+export function parseDeliveryList(text: string): unknown {
+  return JSON.parse(text, (key: string, value: unknown, context?: { source?: string }) =>
+    key === "id" && typeof value === "number" ? context?.source : value);
+}
+
+async function fetchJson(url: string, init: RequestInit, maxBytes?: number,
+  parse: (text: string) => unknown = JSON.parse): Promise<unknown> {
   const signal = AbortSignal.timeout(10_000);
   try {
     const response = await fetch(url, {
@@ -92,7 +113,7 @@ async function fetchJson(url: string, init: RequestInit, maxBytes?: number): Pro
         }
         chunks.push(value);
       }
-      return JSON.parse(Buffer.concat(chunks, size).toString("utf8"));
+      return parse(Buffer.concat(chunks, size).toString("utf8"));
     } finally {
       reader.releaseLock();
     }

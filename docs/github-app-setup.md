@@ -192,6 +192,38 @@ The success rate divides successful attempts by all completed attempts with a re
 
 Select a recent workflow or PR to open a repository-scoped search in the corresponding history table. Filters affect the table only. Workflow searches include attempts sharing the same run ID. If the table is empty, clear filters before checking the repository's sync dates.
 
+## Local recovery for failed workflow deliveries (O9)
+
+When public webhook delivery fails, keep the local web server on port 3000
+and the regular worker running. Start the optional recovery command in a
+separate terminal. Use Node 22.14 or newer for JSON source preservation.
+
+```powershell
+pnpm --filter web webhooks:recover
+```
+
+For one check, use `pnpm --filter web webhooks:recover --once`. Stop the
+continuous process with Ctrl+C. It requires the local development database
+at 127.0.0.1:5433/deployguard, the app credentials and the webhook secret.
+
+Each pass reads the latest 30 app delivery summaries and attempts up to
+five failed workflow completions (HTTP 5xx or zero) from the last 15 minutes.
+It waits one minute between passes. This costs one list request plus one
+detail request per attempt. Recorded delivery IDs and disconnected repositories
+are skipped. Busy apps can exceed the window. Check CI History and use manual
+sync for older gaps.
+
+GitHub returns the payload as JSON. Recovery forwards it only when the
+reconstructed bytes match the original signature. It sends the original
+delivery ID, event and signature to the fixed loopback route without following
+redirects. The route checks the signature and repository binding again.
+An accepted count means the endpoint returned 204. Verify the workflow in
+CI History to confirm the regular worker processed the receipt.
+
+Recovery cannot reconstruct pre-run observations, pull request events or
+installation changes. A healthy public webhook endpoint is still required
+for those events. Disable polling when direct delivery is restored.
+
 ## GitHub references
 
 - [Registration options](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app)
