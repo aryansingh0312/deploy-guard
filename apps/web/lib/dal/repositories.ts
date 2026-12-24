@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { requireWorkspacePermission } from "@/lib/dal/workspaces";
 import type { RepositorySummary } from "@/types/repository";
 
-export async function getRepositories(workspaceId: string): Promise<RepositorySummary[]> {
+export async function getRepositories(workspaceId: string, repositoryId?: string): Promise<RepositorySummary[]> {
     await requireWorkspacePermission(
         workspaceId,
         "repository:read"
@@ -14,6 +14,7 @@ export async function getRepositories(workspaceId: string): Promise<RepositorySu
     const repositories = await prisma.repository.findMany({
         where: {
             workspaceId,
+            id: repositoryId,
         },
         orderBy: {
             createdAt: "desc",

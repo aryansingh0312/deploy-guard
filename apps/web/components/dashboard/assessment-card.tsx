@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { GitCommitHorizontal, Workflow } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { Badge, badgeVariants } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import type { AssessmentItem } from "@/lib/dal/assessments";
 import { formatCommitSha, formatDateTime } from "@/lib/formatters";
@@ -23,9 +23,19 @@ export function AssessmentCard({ item }: { item: AssessmentItem }) {
     <Card>
       <CardContent className="space-y-4">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="break-all font-heading text-base font-semibold">{repository.fullName}</h2>
-          <Badge variant="outline">{pullNumber ? "PR #" + pullNumber :
-            item.trigger === "push" ? "Push" : "Pull request"}</Badge>
+          <h2 className="min-w-0 break-all font-heading text-base font-semibold">
+            <Link className={link} href={{ pathname: "/dashboard/repositories",
+              query: { repository: repository.id } }}>{repository.fullName}</Link>
+          </h2>
+          {pullNumber ? (
+            <Link className={badgeVariants({ variant: "outline" })}
+              href={{ pathname: "/dashboard/pull-requests",
+                query: { repository: repository.id, q: "#" + pullNumber } }}>
+              PR #{pullNumber}
+            </Link>
+          ) : (
+            <Badge variant="outline">{item.trigger === "push" ? "Push" : "Pull request"}</Badge>
+          )}
           <time dateTime={cutoff.toISOString()} className="text-xs text-muted-foreground sm:ml-auto">
             {formatDateTime(cutoff)}
           </time>

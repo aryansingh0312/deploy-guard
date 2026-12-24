@@ -14,6 +14,7 @@ import { getWebhookFailures } from "@/lib/services/webhook-recovery";
 
 import { getCurrentWorkspace } from "@/lib/dal/workspaces";
 import { getRepositories } from "@/lib/dal/repositories";
+import { getSingleParam, type SearchParams } from "@/lib/search-params";
 
 import RepositoriesLoading from "./loading";
 
@@ -21,12 +22,15 @@ export const metadata: Metadata = {
     title: "Repositories",
 };
 
-async function RepositoriesContent() {
+type Props = { searchParams: Promise<SearchParams> };
+
+async function RepositoriesContent({ searchParams }: Props) {
+    const repositoryId = getSingleParam((await searchParams).repository) || undefined;
     const workspace = await getCurrentWorkspace();
 
     const [repositories, failures] = await Promise.all([
-        getRepositories(workspace.id),
-        getWebhookFailures(workspace.id),
+        getRepositories(workspace.id, repositoryId),
+        repositoryId ? [] : getWebhookFailures(workspace.id),
     ]);
 
     return (
@@ -42,18 +46,29 @@ async function RepositoriesContent() {
                 )}
             />
 
-            <RepositoryStats repositories={repositories} />
-            <WebhookFailures failures={failures} />
-
-            <RepositoryList repositories={repositories} canSync={hasPermission(workspace.role, "repository:connect")} />
+            {repositoryId ? (
+                <Link href="/dashboard/repositories" className={buttonVariants({ variant: "outline" })}>
+                    View all repositories
+                </Link>
+            ) : (
+                <>
+                    <RepositoryStats repositories={repositories} />
+                    <WebhookFailures failures={failures} />
+                </>
+            )}
+            {repositoryId && repositories.length === 0 ? (
+                <p role="status">Repository unavailable in this workspace.</p>
+            ) : (
+                <RepositoryList repositories={repositories} canSync={hasPermission(workspace.role, "repository:connect")} />
+            )}
         </div>
     );
 }
 
-export default function RepositoriesPage() {
+export default function RepositoriesPage({ searchParams }: Props) {
     return (
         <Suspense fallback={<RepositoriesLoading />}>
-            <RepositoriesContent />
+            <RepositoriesContent searchParams={searchParams} />
         </Suspense>
     );
 }

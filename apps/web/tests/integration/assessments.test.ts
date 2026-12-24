@@ -6,7 +6,9 @@ import { AssessmentCard } from "@/components/dashboard/assessment-card";
 import { getAssessments } from "@/lib/dal/assessments";
 import { assessPreRun } from "@/lib/ci/rules";
 import { prisma } from "@/lib/prisma";
-import { authenticateAs, createWorkspaceFixture } from "../helpers/fixtures";
+import { getRepositories } from "@/lib/dal/repositories";
+import { getPullRequests } from "@/lib/dal/pull-requests";
+import { authenticateAs, createPullRequestFixture, createWorkspaceFixture } from "../helpers/fixtures";
 
 async function record(repositoryId: string, number: number, churn: number | null, invalid = false) {
   const features = { schemaVersion: 1, coverage: churn === null ? "unavailable" : "partial",
@@ -38,6 +40,34 @@ it("scopes list, count and options to the workspace, including supplied reposito
   expect(JSON.stringify(result)).not.toContain("requestDelivery");
   expect((await getAssessments(a.workspace.id, { repository: b.repository.id })).total).toBe(0);
   await expect(getAssessments(b.workspace.id)).rejects.toThrow();
+});
+
+it("links to one authorized repository and exact PR even when numbers overlap", async () => {
+  const { user, workspace, repository } = await createWorkspaceFixture("links");
+  const foreign = await createWorkspaceFixture("foreign");
+  authenticateAs(user);
+  const other = await prisma.repository.create({ data: {
+    workspaceId: workspace.id, githubId: "other", name: "other", fullName: "test/other",
+    defaultBranch: "main", isPrivate: true,
+  } });
+  await record(repository.id, 1, 0);
+  const pr = await createPullRequestFixture(repository.id, 7);
+  const mention = await createPullRequestFixture(repository.id, 8);
+  await prisma.pullRequest.update({ where: { id: mention.id }, data: { title: "See #7" } });
+  await prisma.pullRequest.create({ data: { ...pr, id: randomUUID(), githubId: "other-7", repositoryId: other.id } });
+  const [item] = (await getAssessments(workspace.id)).items;
+  const html = renderToStaticMarkup(createElement(AssessmentCard, { item }));
+  expect(html).toContain(`href="/dashboard/repositories?repository=${repository.id}"`);
+  expect(html).toContain(`href="/dashboard/pull-requests?repository=${repository.id}&amp;q=%237"`);
+  expect(await getRepositories(workspace.id, repository.id)).toMatchObject([{ id: repository.id }]);
+  expect(await getRepositories(workspace.id, foreign.repository.id)).toEqual([]);
+  const matches = await getPullRequests(workspace.id, { repositoryId: repository.id, search: "#7" });
+  expect(matches.items).toMatchObject([{ id: pr.id }]);
+  const push = renderToStaticMarkup(createElement(AssessmentCard, {
+    item: { ...item, trigger: "push", pullNumber: null },
+  }));
+  expect(push).not.toContain("/dashboard/pull-requests");
+  expect(push).toContain("/dashboard/ci-history");
 });
 
 it("displays the highest ML attempt per snapshot separately from rule evidence", async () => {

@@ -81,7 +81,11 @@ export async function getPullRequests(
                 number > 0 &&
                 number <= 2147483647
             ) {
-                where.OR.push({ number });
+                if (search.startsWith("#")) {
+                    where.OR = [{ number }];
+                } else {
+                    where.OR.push({ number });
+                }
             }
         }
     }
