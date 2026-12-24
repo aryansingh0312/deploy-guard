@@ -264,14 +264,30 @@ See the [provider decision](investigation-provider-decision.md) for the
 cost comparison, retention review and proposed synthetic ranking evaluation.
 Live assistance remains disabled.
 
-## O11 review order
+## O17 review order and saved highlights
 
-For validated selections, the dashboard shows numbered provider priorities
-first. Each card keeps the observation, evidence and next check from its
-original position. Unselected findings follow in their original order.
-Priority describes review order only. The primary category and saved version
-2 report remain unchanged. Reports with fewer than two findings skip ranking.
-Without a provider, the dashboard continues to show deterministic findings.
+O17 replaces O11's provider ordering on the dashboard. The O16 benchmark
+found that Gemini chose a priority on all seven completed ambiguous cases.
+The dashboard and offline evaluation now share the same
+[local decision function](../apps/web/lib/ci/investigation-review.ts).
+
+After evidence replay, the dashboard pairs each finding with its original
+check and citations. For complete findings from a single job it moves one
+card to the front and labels it **Check first**. It checks package resolution
+before compilation and compilation before tests. This assumes a typical
+build sequence and only suggests where to start. All remaining cards retain
+their relative order.
+
+A single diagnostic needs no ranking. For unknown findings, incomplete
+coverage, unrelated jobs, or competing timeout or permission evidence,
+the dashboard explains why no priority was assigned. Individual checks
+remain available. The root cause remains unconfirmed in all cases.
+
+For reports with validated provider selections, **Saved provider highlights**
+expands to show reviewed local explanations with their original citations.
+The provider can neither set the first check nor supply display text.
+The dashboard makes no live model calls. The stored version 2 report,
+primary category, evidence and provider selection order remain unchanged.
 
 ## Verification
 

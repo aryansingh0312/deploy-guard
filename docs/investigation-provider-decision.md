@@ -10,9 +10,10 @@ or repository data are needed for this planning milestone.
 The [provider interface](../apps/web/lib/services/investigation-provider.ts)
 asks for at most three existing categories in review order with their exact
 ordered citations. The [dashboard](../apps/web/app/(workspace)/dashboard/investigator/investigation.tsx)
-renders deterministic findings in their original order and checks highlight
-membership in the O10 baseline. O11 now displays validated selections in
-priority order. The live adapter remains disabled.
+originally checked highlight membership. O11 added provider ordering.
+[O17](failure-investigation.md#o17-review-order-and-saved-highlights)
+now uses the local rule for the first check and displays saved selections
+separately. The dashboard has no live adapter.
 A model cannot discover another cause from this projection.
 
 Skip calls with fewer than two eligible findings.

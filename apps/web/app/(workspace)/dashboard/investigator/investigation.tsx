@@ -1,5 +1,5 @@
 import { refresh } from "next/cache";
-import { reviewOrder } from "@/lib/services/investigation-provider";
+import { prepareReview } from "@/lib/ci/investigation-review";
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
 import { investigationInput } from "@/lib/ci/investigation";
@@ -22,6 +22,16 @@ const limits: Record<string, string> = {
   no_matching_signals: "The scanner found no recognized diagnostic.",
   exit_code_only: "An exit code alone cannot explain the failure.",
 };
+
+const reviewReasons = {
+  dependency_resolution: "Check dependencies first. Missing packages can prevent compilation or tests from running.",
+  typescript_error: "Check compilation first. A failed build can prevent a reliable test rerun.",
+  single: "One diagnostic was found. Use its suggested check to investigate.",
+  unknown: "No specific diagnostic was identified. Inspect the failed job in GitHub Actions.",
+  incomplete: "Coverage is incomplete. Review the missing evidence before choosing a starting point.",
+  ambiguous: "A timeout or access denial can occur alongside another failure. Compare the affected steps in GitHub Actions.",
+  unrelated: "The findings lack a shared job reference. Check each job separately.",
+} satisfies Record<ReturnType<typeof prepareReview>["reason"], string>;
 
 function citation(id: string) {
   const [source, , , job, kind, number] = id.split(":");
@@ -82,6 +92,8 @@ export async function Investigation({ searchParams }: Props) {
   }
 
   const { report, assistance } = result;
+  const { reason, cards } = prepareReview(report);
+  const notes = assistance.status === "validated" ? assistance.highlights : [];
   return <>
     <section className="space-y-2 rounded-xl border bg-card p-5">
       {attempt}
@@ -89,18 +101,28 @@ export async function Investigation({ searchParams }: Props) {
         {result.evidence[0].conclusion === "TIMED_OUT" ? "Timed out" : "Failed"} · Saved {formatDateTime(result.finishedAt)}
       </p>
       <p>Rule-based analysis · Root cause unconfirmed</p>
-      {assistance.status === "fallback" && <p className="text-sm text-muted-foreground">
-        Provider highlights unavailable ({assistance.reason.replaceAll("_", " ")}).
-      </p>}
     </section>
     <h2 className="font-heading text-xl font-semibold">Findings and next checks</h2>
-    {reviewOrder(report, assistance).map(({ finding, check, rank }) => <article key={finding.category} className="space-y-3 rounded-xl border bg-card p-5">
-      {rank !== undefined && <p className="text-sm font-medium text-primary">Provider review priority {rank}</p>}
+    <p className="max-w-prose text-sm leading-relaxed text-muted-foreground">
+      {!cards[0]?.recommended && reason !== "single" && <strong className="text-foreground">No priority assigned. </strong>}
+      {reviewReasons[reason]}
+    </p>
+    {cards.map(({ finding, check, recommended }) => <article key={finding.category}
+      className={`space-y-3 rounded-xl border bg-card p-5 ${recommended ? "border-primary/50" : ""}`}>
+      {recommended && <p className="text-sm font-medium text-primary">Check first</p>}
       <h3 className="font-semibold capitalize">{finding.category.replaceAll("_", " ")}</h3>
       <p>{finding.observation}</p>
       <p className="font-mono text-xs text-muted-foreground">{finding.evidenceIds.map(citation).join(" / ")}</p>
       <p className="border-l-2 border-primary pl-3"><strong>Next check</strong> · {check.text}</p>
     </article>)}
+    {notes.length > 0 && <details className="rounded-xl border bg-card p-5 text-sm">
+      <summary className="cursor-pointer font-medium">Saved provider highlights</summary>
+      <p className="mt-3 text-muted-foreground">The provider selected these topics. DeployGuard supplies the explanations and sets the review order independently.</p>
+      {notes.map(note => <div key={note.category} className="mt-3 space-y-1">
+        <p>{note.explanation}</p>
+        <p className="font-mono text-xs text-muted-foreground">{note.evidenceIds.map(citation).join(" / ")}</p>
+      </div>)}
+    </details>}
     <section className="space-y-2 text-sm">
       <h2 className="font-heading text-lg font-semibold">Evidence coverage</h2>
       {report.locations.map(location => <p key={location.jobEvidenceId}>

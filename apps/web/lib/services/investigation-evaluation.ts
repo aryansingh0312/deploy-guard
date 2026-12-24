@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { firstCheck } from "@/lib/ci/investigation-review";
 import { setTimeout as delay } from "node:timers/promises";
 import { createGeminiInvestigationProvider, type GeminiLocalCounter, type GeminiMetrics } from "./gemini-investigation";
 import { pilotCases, syntheticEvidence } from "./gemini-pilot";
@@ -25,16 +26,7 @@ const projected = z.object({
 export function offlineSelection(context: string, method: "first" | "rule") {
   const { findings, limitations } = projected.parse(JSON.parse(context));
   if (method === "first") return findings[0];
-  if (limitations.length || findings.some(f => f.category === "timeout" || f.category === "permission_denied")) {
-    return null;
-  }
-  const job = findings[0].evidenceIds[0];
-  if (!job || findings.some(f => f.evidenceIds[0] !== job)) return null;
-  for (const category of ["dependency_resolution", "typescript_error", "failed_tests"]) {
-    const match = findings.find(f => f.category === category);
-    if (match) return match;
-  }
-  return null;
+  return firstCheck(findings, limitations).first;
 }
 
 class EvaluationFailure extends Error {

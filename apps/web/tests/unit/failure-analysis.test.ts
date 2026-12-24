@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { analyzeFailure, matchesFailureReport, type FailureEvidence } from "@/lib/ci/failure-analysis";
 import { scanLog } from "@/lib/ci/log-signals";
+import { prepareReview } from "@/lib/ci/investigation-review";
 
 vi.mock("server-only", () => ({}));
 
@@ -23,6 +24,40 @@ function withLog(text: string) {
     signals: scan.signals.map(s => ({ ...s, id: jobId + ":line:" + s.line })),
   } } satisfies FailureEvidence;
 }
+
+it("recommends one prerequisite while preserving saved order, citations and remaining checks", () => {
+  const source = withLog("AssertionError: failed\nerror TS2322: mismatch\nnpm ERR! code ERESOLVE");
+  const report = analyzeFailure(source);
+  const before = structuredClone(report);
+  const { cards, reason } = prepareReview(report);
+  expect(reason).toBe("dependency_resolution");
+  expect(cards.map(c => [c.finding.category, c.recommended])).toEqual([
+    ["dependency_resolution", true], ["failed_tests", false], ["typescript_error", false],
+  ]);
+  expect(cards[0].finding.evidenceIds).toEqual([jobId, jobId + ":line:3"]);
+  for (const card of cards) expect(card.finding.evidenceIds).toEqual(card.check.evidenceIds);
+  expect(report).toEqual(before);
+  expect(matchesFailureReport(source, report)).toBe(true);
+});
+
+it("distinguishes a single diagnostic from unknown, partial and competing evidence", () => {
+  const source = withLog("AssertionError: failed\nerror TS2322: mismatch");
+  const cases = [
+    [withLog("AssertionError: failed"), "single"],
+    [withLog("Process completed with exit code 1."), "unknown"],
+    [{ ...source, log: { ...source.log, status: "partial" } }, "incomplete"],
+    [{ ...source, jobs: { ...source.jobs, status: "partial" } }, "incomplete"],
+    [withLog("permission denied\nAssertionError: failed"), "ambiguous"],
+    [{ ...source, evidence: [{ ...source.evidence[0], conclusion: "TIMED_OUT" }] }, "ambiguous"],
+  ] satisfies [FailureEvidence, string][];
+  for (const [input, expected] of cases) {
+    const report = analyzeFailure(input);
+    const review = prepareReview(report);
+    expect(review.reason).toBe(expected);
+    expect(review.cards.every(c => !c.recommended)).toBe(true);
+    expect(review.cards.map(c => c.finding)).toEqual(report.findings);
+  }
+});
 
 it("prioritizes specific signals over exits and groups repeated lines without blaming a step", () => {
   const source = withLog([

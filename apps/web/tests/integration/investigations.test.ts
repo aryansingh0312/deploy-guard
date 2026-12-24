@@ -148,8 +148,12 @@ it("reads one verified failure and cites only safe signals from that job", async
   expect(html).toContain("Job 67 · line 2");
   const cards = html.split("<article").slice(1);
   expect(cards).toHaveLength(2);
-  expect(cards[0]).toMatch(/priority 1.*failed tests.*Job 67 · line 3.*Inspect the failing assertion/);
-  expect(cards[1]).toMatch(/priority 2.*typescript error.*Job 67 · line 2.*Inspect the first compiler/);
+  expect(cards[0]).toMatch(/Check first.*typescript error.*Job 67 · line 2.*Inspect the first compiler/);
+  expect(cards[1]).toMatch(/failed tests.*Job 67 · line 3.*Inspect the failing assertion/);
+  expect(cards[1]).not.toContain("Check first");
+  expect(html).toContain("Check compilation first");
+  expect(html).not.toContain("Provider review priority");
+  expect(html).toMatch(/<details.*Saved provider highlights.*An assertion.*Job 67 · line 3/);
   expect(html).toContain("Next check");
   expect(html).toContain("Root cause unconfirmed");
   expect(html).not.toMatch(/Start investigation|SECRET|fixture|private/);
@@ -191,6 +195,12 @@ it("shares one claim across concurrent requests and persists the fallback", asyn
   expect(results.some(r => r.status === "limited")).toBe(true);
   expect(results.every(r => r.status === "limited" || r.status === "running")).toBe(true);
   expect(await getSavedInvestigation(selection)).toMatchObject({ assistance: { status: "fallback" } });
+  const html = renderToStaticMarkup(await Investigation({
+    searchParams: Promise.resolve({ ...selection, attempt: "2" }),
+  }));
+  expect(html).toContain("No priority assigned");
+  expect(html).toContain("No job log was available");
+  expect(html).not.toMatch(/Check first|Saved provider highlights/);
   expect(await prisma.investigation.count()).toBe(1);
   expect(http).toHaveBeenCalledTimes(6);
 });
