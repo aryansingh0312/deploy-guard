@@ -57,5 +57,37 @@ Run 50879528207 attempt 1 had complete PR evidence, medium severity and a
 successful outcome. The separate [controlled failure](failure-investigation.md#o8-live-check-2026-12-23)
 51379882613 attempt 1 replayed successfully with a test failure at job
 158746551881, line 46. It had no pre-run assessment. These checks cover
-different runs. A single live trace still requires an eligible request
-before completion. A manual sync cannot recreate the missing cutoff.
+different runs. A manual sync cannot recreate the missing cutoff.
+
+## Live P7 trace, 2026-12-24
+
+[Run 51606450275](https://github.com/aryansingh0312/deploy-guard/actions/runs/51606450275)
+used a temporary branch with no checkout and no token permissions. The
+branch was deleted without merging. The installation was already connected.
+The existing main smoke run 51606088119 also passed and was recovered locally.
+
+| UTC | Verified observation |
+| --- | --- |
+| 14:38:27 | GitHub workflow start timestamp for attempt 1. |
+| 14:38:28.894 | The local handler accepted GitHub's signed request. A push snapshot recorded unavailable change coverage and unknown severity. |
+| 14:38:34 | Job 159507658639 started, about five seconds after the assessment cutoff. |
+| 14:40:04 | Step 3 failed its intentional Python assertion. |
+| 14:40:28.153 | The local handler received the signed completion. Both delivery records reached PROCESSED. |
+
+The investigation persisted one verified finding, `failed_tests`, at job
+159507658639 line 42. Replaying the stored report recommended inspecting
+the failed assertion and rerunning the affected test at this revision.
+No prediction attempt was recorded. The workflow start timestamp preceded
+the cutoff, so this is not a scored pre-start example.
+
+Direct webhook delivery returned HTTP 502. For this test only, the original
+signed request was checked against the branch, SHA, installation, repository
+and live queued run before local forwarding. The existing one-shot recovery
+worker handled the completion. Routine recovery covers completed runs only.
+This walkthrough does not establish automatic request delivery.
+
+The signed-in reviewer confirmed skip-link navigation, Dependencies and
+Model Analytics, and the failed-test finding with its line after refresh.
+Signed-out requests to nine dashboard routes returned streamed login redirects.
+Empty states, access denial and retry controls have automated coverage.
+A signed-in walkthrough of those remaining states is still pending.
