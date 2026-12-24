@@ -24,8 +24,8 @@ jobs:
           const read = path => readFileSync(path, 'utf8');
 
           for (const [path, scripts] of [
-            ['package.json', ['dev', 'build', 'test:ci']],
-            ['apps/web/package.json', ['dev', 'build', 'test', 'test:integration', 'webhooks:worker']],
+            ['package.json', ['dev', 'build', 'start', 'test:ci']],
+            ['apps/web/package.json', ['dev', 'build', 'start', 'test', 'test:integration', 'webhooks:worker']],
           ]) {
             const pkg = JSON.parse(read(path));
             assert.equal(pkg.private, true, path + ' must stay private');

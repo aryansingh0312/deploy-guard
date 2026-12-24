@@ -8,14 +8,21 @@ prepares two services from the same GitHub repository. It does not provision the
 
 Keep the source root at `/` for both services. The pnpm workspace and lockfile
 are at the root and the web build imports `datasets/ghalogs-evaluation.json`.
-Choose each custom config path explicitly in Railway's service settings before
-deploying. Railway does not automatically select between these two files.
+Set the commands below directly in the Railway dashboard. Railway has
+[deprecated legacy JSON configuration](https://docs.railway.com/config-as-code)
+for new services. The two railway.*.json files are legacy references.
+Verify the actual settings on the deployment details page.
 
-| Service | Config file path | Exposure | Responsibility |
-| --- | --- | --- | --- |
-| PostgreSQL | Railway PostgreSQL service | Private | Persistent database for this environment |
-| Web | `/railway.web.json` | Public HTTPS | Next.js, Auth.js, webhook intake, migrations |
-| Worker | `/railway.worker.json` | Private, no domain | Poll the same database and process signed deliveries |
+| Service setting | Web | Worker |
+| --- | --- | --- |
+| Build command | `pnpm run build` | `pnpm --filter web exec prisma generate` |
+| Pre-deploy command | `pnpm --filter web exec prisma migrate deploy` | Leave empty |
+| Start command | `pnpm start` | `pnpm --filter web webhooks:worker` |
+| Healthcheck path | `/api/health` | Leave empty |
+| Networking | Public HTTPS | Private, no domain |
+
+Keep PostgreSQL private. The root start script launches Web. Set the Worker
+override before its first deployment to avoid starting a second web server.
 
 Railpack uses Node 22.x and pnpm 12.28.0 from the root manifest. Install with
 the frozen workspace lockfile, including build dependencies. Keep pruning
@@ -83,8 +90,7 @@ run the following PowerShell commands from the repository root.
 
 ```powershell
 pnpm install --frozen-lockfile
-pnpm --filter web exec prisma generate
-pnpm --filter web build
+pnpm run build
 pnpm --filter web exec prisma migrate status
 ```
 

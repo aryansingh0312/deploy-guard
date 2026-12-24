@@ -9,7 +9,8 @@
   "description": "AI-powered deployment risk intelligence platform",
   "scripts": {
     "dev": "pnpm --filter web dev",
-    "build": "pnpm --filter web build",
+    "build": "pnpm --filter web exec prisma generate && pnpm --filter web build",
+    "start": "pnpm --filter web start",
     "lint": "pnpm --filter web lint",
     "db:test:up": "docker compose -f compose.test.yaml up -d --wait",
     "db:test:down": "docker compose -f compose.test.yaml down",
