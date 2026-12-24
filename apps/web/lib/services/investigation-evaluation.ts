@@ -1,5 +1,7 @@
 import "server-only";
 import { z } from "zod";
+import { setTimeout as delay } from "node:timers/promises";
+import { createGeminiInvestigationProvider, type GeminiLocalCounter, type GeminiMetrics } from "./gemini-investigation";
 import { pilotCases, syntheticEvidence } from "./gemini-pilot";
 import { explainFailure, highlightCategories, type InvestigationProvider } from "./investigation-provider";
 
@@ -35,12 +37,18 @@ export function offlineSelection(context: string, method: "first" | "rule") {
   return null;
 }
 
+class EvaluationFailure extends Error {
+  constructor(readonly reason: string) {
+    super("Evaluation failed: " + reason);
+  }
+}
+
 async function decide(provider: InvestigationProvider, evidence: ReturnType<typeof syntheticEvidence>,
   order: "original" | "reversed") {
   const { assistance } = await explainFailure(evidence, provider, order);
   if (assistance.status === "validated") return assistance.highlights[0].category;
   if (assistance.reason === "abstained") return "abstain";
-  throw new Error("Evaluation failed: " + assistance.reason);
+  throw new EvaluationFailure(assistance.reason);
 }
 
 // Recorded first choices from O14, commit 5d4b04bc. Keep the original
@@ -63,11 +71,17 @@ export async function compareRecordedPilot(rule: InvestigationProvider) {
 }
 
 export async function evaluateOrder(provider: InvestigationProvider) {
+  return runPairs((evidence, order) => decide(provider, evidence, order));
+}
+
+async function runPairs(run: (
+  evidence: ReturnType<typeof syntheticEvidence>, order: "original" | "reversed", id: string,
+) => ReturnType<typeof decide>) {
   const pairs = [];
   for (const scenario of scenarios) {
     const evidence = syntheticEvidence(scenario);
-    const original = await decide(provider, evidence, "original");
-    const reversed = await decide(provider, evidence, "reversed");
+    const original = await run(evidence, "original", scenario.id);
+    const reversed = await run(evidence, "reversed", scenario.id);
     pairs.push({ id: scenario.id, expected: scenario.expected, original, reversed });
   }
   const ranked = pairs.filter(pair => pair.expected !== "abstain");
@@ -80,4 +94,42 @@ export async function evaluateOrder(provider: InvestigationProvider) {
     changedPairs: pairs.filter(p => p.original !== p.reversed).length,
     pairs,
   };
+}
+
+export async function benchmarkGemini(counter: GeminiLocalCounter, key: string,
+  progress: (row: { id: string; order: string; latencyMs: number; selected: string | null;
+    metrics?: GeminiMetrics; failure?: string }) => void) {
+  if (scenarios.length * 2 !== 16) throw new Error("Benchmark size changed");
+  let measurement: { metrics?: GeminiMetrics } = {};
+  const provider = createGeminiInvestigationProvider(key, counter, metrics => { measurement.metrics = metrics; });
+  let nextStart = 0;
+  const latencies: number[] = [];
+  const tokens = { prompt: 0, candidate: 0, thinking: 0, total: 0 };
+  const scores = await runPairs(async (evidence, order, id) => {
+    const wait = nextStart - performance.now();
+    if (wait > 0) await delay(Math.ceil(wait));
+    measurement = {};
+    const start = performance.now();
+    nextStart = start + 12_500;
+    let selected: Awaited<ReturnType<typeof decide>> | null = null;
+    let failure: string | undefined;
+    try {
+      selected = await decide(provider, evidence, order);
+      const usage = measurement.metrics?.usage;
+      if (!usage) throw new Error("Missing usage");
+      tokens.prompt += usage.promptTokenCount;
+      tokens.candidate += usage.candidatesTokenCount;
+      tokens.thinking += usage.thoughtsTokenCount;
+      tokens.total += usage.totalTokenCount;
+      return selected;
+    } catch (error) {
+      failure = error instanceof EvaluationFailure ? error.reason : "incomplete";
+      throw error;
+    } finally {
+      const latencyMs = Math.round(performance.now() - start);
+      latencies.push(latencyMs);
+      progress({ id, order, latencyMs, selected, failure, ...measurement });
+    }
+  });
+  return { ...scores, tokens, meanLatencyMs: latencies.reduce((a, b) => a + b, 0) / latencies.length };
 }

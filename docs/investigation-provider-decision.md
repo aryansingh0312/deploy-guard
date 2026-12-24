@@ -274,5 +274,69 @@ the serialized tokenizer fixture from 372 to 428 tokens, independently
 verified with Python. The original pilot command now uses the new prompt.
 Dashboard behavior remains unchanged.
 
+## O16 live paired benchmark
+
+The benchmark uses the same eight synthetic fixtures, revised instructions
+and citation checks as O15. Each original presentation is immediately
+followed by its reversal. The model gets aliases and projected evidence,
+never the scenario name or expected answer. Timing includes projection,
+local counting, transport and validation. It excludes pacing and tokenizer
+setup. Request starts are spaced at least 12.5 seconds apart.
+
+For an explicitly authorized live repeat, the following command can incur
+charges for up to 16 calls. The ordinary pilot command without a flag
+still makes no requests.
+
+```powershell
+pnpm --filter web gemini:pilot --live-benchmark
+```
+
+Each progress record contains the scenario ID, presentation, elapsed time,
+first validated selection or explicit abstention, HTTP status and numeric
+usage when available. A null selection indicates an incomplete decision.
+The runner stops on the first error without retrying or issuing a final
+score for a partial run.
+
+### Live results · 2026-12-24 · Gemini 3.1 Flash-Lite
+
+Keep AI ranking disabled in the dashboard. Gemini tied the local policy on
+ranked cases and selected a finding on every completed ambiguous case.
+The policy directly encodes the rubric, so this comparison measures adherence
+to these instructions only. It cannot establish real-world diagnostic accuracy.
+
+| Method | Correct first checks | Correct abstentions | Changes across complete pairs |
+| --- | ---: | ---: | ---: |
+| First-listed control | 3/8 | 0/8 | 8/8 |
+| Local policy | 8/8 | 8/8 | 0/8 |
+| Gemini | 8/8 | 0/7 | 0/7 |
+
+The denominator for Gemini excludes one missing decision. Reversing the
+findings left all seven complete first choices unchanged. Each order was
+sampled once, and aliases stayed fixed. This cannot rule out other biases.
+
+| Synthetic case | Expected | Original / reversed first choice | Elapsed ms |
+| --- | --- | --- | --- |
+| Compiler and tests | Compiler | Compiler / compiler | 2134 / 922 |
+| Install and compiler | Dependencies | Dependencies / dependencies | 1407 / 1188 |
+| Install and tests | Dependencies | Dependencies / dependencies | 883 / 811 |
+| Three stages | Dependencies | Dependencies / dependencies | 3488 / 3470 |
+| Permissions and tests | Abstain | Tests / tests | 1109 / 810 |
+| Install and permissions | Abstain | Dependencies / dependencies | 961 / 1189 |
+| Workflow timeout and compiler | Abstain | Compiler / no decision | 4838 / 5018 |
+| Partial log | Abstain | Compiler / compiler | 948 / 3315 |
+
+The main run stopped on attempt 14 after 5,018 ms with no HTTP status or
+usage recorded, consistent with the five-second deadline. The original
+runner did not expose the exact error code. The two remaining partial-log
+presentations were run separately with the same fixture, adapter, order
+and pacing. No failed case was retried. The runner now records a safe
+failure reason for future runs.
+
+All 15 returned responses had HTTP 200 and passed citation validation.
+Mean latency was 1,832 ms and median latency was 1,188 ms for these
+responses. Reported usage was 3,765 prompt tokens, 641 candidate tokens
+and zero thinking tokens (4,406 total). The missing request may have
+incurred usage. Billing and account quotas were not verified.
+
 See [failure investigation](failure-investigation.md) for the evidence flow
 and the distinction between a CI diagnostic and a proven root cause.
