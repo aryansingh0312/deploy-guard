@@ -51,12 +51,13 @@ export async function getAssessments(workspaceId: string, params: SearchParams =
   await requireWorkspacePermission(workspaceId, "assessment:read");
   const repositoryId = getSingleParam(params.repository) || undefined;
   const filter = severity.safeParse(getSingleParam(params.severity)).data;
+  const coverage = inputs.shape.coverage.safeParse(getSingleParam(params.coverage)).data;
   const repositories = await prisma.repository.findMany({
     where: { workspaceId }, orderBy: { fullName: "asc" }, select: { id: true, fullName: true },
   });
   const pageSize = 5;
   const where = {
-    stage: "PRE_RUN", severity: filter, snapshot: { repositoryId, repository: { workspaceId } },
+    stage: "PRE_RUN", severity: filter, snapshot: { repositoryId, coverage, repository: { workspaceId } },
   };
   const total = await prisma.riskAssessment.count({ where });
   const totalPages = Math.ceil(total / pageSize);
@@ -68,7 +69,7 @@ export async function getAssessments(workspaceId: string, params: SearchParams =
       snapshotId: true, severity: true, ruleVersion: true, findings: true,
       snapshot: { select: {
         repository: { select: { id: true, fullName: true } }, cutoff: true, githubRunId: true,
-        headSha: true, pullNumber: true, trigger: true, schemaVersion: true,
+        attempt: true, headSha: true, pullNumber: true, trigger: true, schemaVersion: true,
         coverage: true, filesChanged: true, churn: true, ci: true, dependencies: true,
         predictions: {
           orderBy: { evaluationAttempt: "desc" }, take: 1,
@@ -86,10 +87,10 @@ export async function getAssessments(workspaceId: string, params: SearchParams =
       ? { ...assessPreRun(parsed.data), evidence: parsed.data, filesChanged } : null;
     const report = replay && replay.severity === severity && isDeepStrictEqual(replay.findings, findings)
       ? replay : null;
-    return { id: snapshotId, repository, cutoff, githubRunId, headSha, pullNumber, trigger, report,
+    return { id: snapshotId, repository, cutoff, githubRunId, attempt: snapshot.attempt, headSha, pullNumber, trigger, report,
       prediction: predictionSummary(snapshot.predictions[0]) };
   });
-  return { items, repositories, repositoryId, severity: filter, page, pageSize, total, totalPages };
+  return { items, repositories, repositoryId, severity: filter, coverage, page, pageSize, total, totalPages };
 }
 
 export type AssessmentItem = Awaited<ReturnType<typeof getAssessments>>["items"][number];

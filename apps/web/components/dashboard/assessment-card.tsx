@@ -16,7 +16,7 @@ const fields = { coverage: "Coverage", ci: "CI files", dependencies: "Dependenci
 
 export function AssessmentCard({ item }: { item: AssessmentItem }) {
   const { repository, report, cutoff, githubRunId, headSha, pullNumber, prediction } = item;
-  const history = new URLSearchParams({ repository: repository.id, q: githubRunId });
+  const history = new URLSearchParams({ repository: repository.id, run: githubRunId, attempt: String(item.attempt) });
   const commit = new URLSearchParams({ repository: repository.id, q: headSha });
   const link = "inline-flex items-center gap-1.5 hover:text-primary hover:underline focus-visible:outline-ring";
   return (
@@ -42,7 +42,7 @@ export function AssessmentCard({ item }: { item: AssessmentItem }) {
         </div>
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-muted-foreground">
           <Link className={link} href={"/dashboard/ci-history?" + history}>
-            <Workflow aria-hidden className="size-4" /> Run #{githubRunId}
+            <Workflow aria-hidden className="size-4" /> Run #{githubRunId} · Attempt {item.attempt}
           </Link>
           <Link className={link} href={"/dashboard/ci-history?" + commit} title={headSha}>
             <GitCommitHorizontal aria-hidden className="size-4" />

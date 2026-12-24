@@ -59,6 +59,9 @@ async function CIHistoryContent({
         getSingleParam(params.repository) || undefined;
 
     const page = parsePage(params.page);
+    const githubRunId = getSingleParam(params.run) || undefined;
+    const attempt = getSingleParam(params.attempt) || undefined;
+    const filters = { search, status, conclusion, repositoryId, githubRunId, attempt };
 
     const [stats, repositories, activity, result] =
         await Promise.all([
@@ -69,10 +72,7 @@ async function CIHistoryContent({
             getCIActivity(workspace.id),
 
             getWorkflowRuns(workspace.id, {
-                search,
-                status,
-                conclusion,
-                repositoryId,
+                ...filters,
                 page,
                 pageSize: 10,
             }),
@@ -84,13 +84,6 @@ async function CIHistoryContent({
             name: repository.fullName,
         })
     );
-
-    const filters = {
-        search,
-        status,
-        conclusion,
-        repositoryId,
-    };
 
     return (
         <div className="space-y-6">
@@ -117,7 +110,7 @@ async function CIHistoryContent({
                 filters={filters}
             />
 
-            <WorkflowTable runs={result.items} filtered={Boolean(search || repositoryId || status || conclusion)}
+            <WorkflowTable runs={result.items} filtered={Object.values(filters).some(Boolean)}
                 total={result.total} />
 
             <Pagination

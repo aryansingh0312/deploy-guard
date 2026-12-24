@@ -44,6 +44,17 @@ export async function getWorkflowRuns(
         },
     };
 
+    // An invalid exact filter must never broaden an evidence link to other attempts.
+    if (filters.githubRunId) {
+        where.githubRunId = /^[1-9]\d{0,19}$/.test(filters.githubRunId)
+            ? filters.githubRunId : { in: [] };
+    }
+    if (filters.attempt) {
+        const number = Number(filters.attempt);
+        where.attempt = /^[1-9]\d{0,9}$/.test(filters.attempt) && number <= 2147483647
+            ? number : { in: [] };
+    }
+
     if (filters.status) {
         where.status = filters.status;
     }

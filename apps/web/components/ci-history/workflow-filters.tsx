@@ -23,6 +23,8 @@ interface WorkflowFiltersProps {
     repositories: RepositoryOption[];
 
     filters: {
+        githubRunId?: string;
+        attempt?: string;
         search?: string;
         status?: string;
         conclusion?: string;
@@ -34,12 +36,7 @@ export function WorkflowFilters({
     repositories,
     filters,
 }: WorkflowFiltersProps) {
-    const hasFilters = Boolean(
-        filters.search ||
-        filters.status ||
-        filters.conclusion ||
-        filters.repositoryId
-    );
+    const hasFilters = Object.values(filters).some(Boolean);
 
     const selectClassName =
         "h-10 min-w-0 rounded-lg border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -71,6 +68,20 @@ export function WorkflowFilters({
                 </Button>
             </div>
 
+            <div className="flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-2 text-sm">
+                    Run ID
+                    <input name="run" inputMode="numeric" pattern="[1-9][0-9]{0,19}"
+                        maxLength={20} defaultValue={filters.githubRunId ?? ""}
+                        placeholder="All runs" className={selectClassName + " w-44"} />
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                    Attempt
+                    <input name="attempt" type="number" min={1} max={2147483647}
+                        defaultValue={filters.attempt ?? ""} placeholder="All"
+                        className={selectClassName + " w-24"} />
+                </label>
+            </div>
             <div className="flex flex-wrap items-center gap-2">
                 <select
                     name="repository"

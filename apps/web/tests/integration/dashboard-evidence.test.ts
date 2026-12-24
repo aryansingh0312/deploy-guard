@@ -47,6 +47,26 @@ it("groups completed outcomes by UTC start or creation and keeps unknown duratio
   await expect(getCIActivity(b.workspace.id)).rejects.toThrow("Forbidden");
 });
 
+it("keeps exact run links scoped across retries, outcomes and ambiguous names", async () => {
+  const { a, b, run, workspaceId } = await setup();
+  await prisma.workflowRun.createMany({ data: [
+    run, { ...run, attempt: 2, conclusion: "FAILURE" },
+    { ...run, githubRunId: "101", workflowName: "Build 100" },
+    { ...run, repositoryId: b.repository.id },
+  ] });
+  const exact = { repositoryId: a.repository.id, githubRunId: "100", attempt: "1" };
+  expect(await getWorkflowRuns(workspaceId, exact)).toMatchObject({
+    total: 1, items: [{ githubRunId: "100", attempt: 1 }],
+  });
+  expect((await getWorkflowRuns(workspaceId, { ...exact, conclusion: "FAILURE" })).total).toBe(0);
+  expect((await getWorkflowRuns(workspaceId, { ...exact, attempt: undefined, pageSize: 1 })))
+    .toMatchObject({ total: 2, totalPages: 2 });
+  for (const invalid of [{ attempt: "0" }, { attempt: "2147483648" }, { githubRunId: "100x" },
+    { repositoryId: b.repository.id }]) {
+    expect((await getWorkflowRuns(workspaceId, { ...exact, ...invalid })).total).toBe(0);
+  }
+});
+
 it("shares the all-history success denominator with CI History and isolates PR and run filters", async () => {
   const { a, b, run, workspaceId } = await setup();
   await prisma.workflowRun.createMany({ data: [

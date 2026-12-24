@@ -107,6 +107,21 @@ it("displays the highest ML attempt per snapshot separately from rule evidence",
   ]);
 });
 
+it("filters evidence coverage before counting and paginating assessments", async () => {
+  const { user, workspace, repository } = await createWorkspaceFixture("coverage");
+  authenticateAs(user);
+  for (let n = 1; n <= 6; n++) await record(repository.id, n, 0);
+  await record(repository.id, 7, null);
+  const filters = { repository: repository.id, coverage: "partial", severity: "unknown" };
+  expect(await getAssessments(workspace.id, { ...filters, page: "2" })).toMatchObject({
+    total: 6, totalPages: 2, items: [{ githubRunId: "1" }],
+  });
+  expect(await getAssessments(workspace.id, { coverage: "unavailable" })).toMatchObject({
+    total: 1, items: [{ githubRunId: "7" }],
+  });
+  expect((await getAssessments(workspace.id, { coverage: "invalid" })).total).toBe(7);
+});
+
 it("orders and paginates matching severity, clamping oversized pages", async () => {
   const { user, workspace, repository } = await createWorkspaceFixture("filters");
   authenticateAs(user);
@@ -132,7 +147,7 @@ it("renders verified actions, measured zero and missing counts while withholding
   expect(medium).toContain("Medium severity");
   expect(medium).toContain("Review the change in smaller sections");
   expect(medium).toContain("PR #7");
-  expect(medium).toContain("q=4");
+  expect(medium).toContain(`repository=${repository.id}&amp;run=4&amp;attempt=1`);
   expect(zero).toContain(">0</b>");
   expect(missing).toContain("—");
   expect(invalid).toContain("could not be verified");

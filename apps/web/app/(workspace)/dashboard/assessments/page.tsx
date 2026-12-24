@@ -25,13 +25,14 @@ async function Content({ searchParams }: Props) {
   const workspace = await getCurrentWorkspace();
   const result = await getAssessments(workspace.id, await searchParams);
   const { items, repositories, repositoryId, severity, page, pageSize, total, totalPages } = result;
-  const filtered = Boolean(repositoryId || severity);
+  const { coverage } = result;
+  const filtered = Boolean(repositoryId || severity || coverage);
   return (
     <div className="space-y-6">
       <PageHeader title="Risk assessments"
         description="Severity comes from review rules applied at the request cutoff. Unknown means the evidence was incomplete. ML prediction status is shown separately." />
-      <Form action={route} key={JSON.stringify([repositoryId, severity])}
-        className="flex flex-col gap-3 rounded-xl border bg-card p-4 sm:flex-row sm:items-end">
+      <Form action={route} key={JSON.stringify([repositoryId, severity, coverage])}
+        className="flex flex-col gap-3 rounded-xl border bg-card p-4 sm:flex-row sm:flex-wrap sm:items-end">
         <label className="min-w-0 flex-1 space-y-2 text-sm font-medium">
           <span className="block">Repository</span>
           <select name="repository" defaultValue={repositoryId ?? ""} className={select}>
@@ -48,6 +49,15 @@ async function Content({ searchParams }: Props) {
             <option value="medium">Medium</option>
             <option value="low">Low</option>
             <option value="unknown">Unknown</option>
+          </select>
+        </label>
+        <label className="space-y-2 text-sm font-medium sm:w-44">
+          <span className="block">Evidence coverage</span>
+          <select name="coverage" defaultValue={coverage ?? ""} className={select}>
+            <option value="">All coverage levels</option>
+            <option value="complete">Complete</option>
+            <option value="partial">Partial</option>
+            <option value="unavailable">Unavailable</option>
           </select>
         </label>
         <Button type="submit">Apply filters</Button>

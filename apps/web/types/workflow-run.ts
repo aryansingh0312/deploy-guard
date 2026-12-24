@@ -52,6 +52,8 @@ export interface WorkflowRunStats {
 }
 
 export interface WorkflowRunFilters {
+    githubRunId?: string;
+    attempt?: string;
     search?: string;
     status?: WorkflowStatus;
     conclusion?: WorkflowConclusion;
