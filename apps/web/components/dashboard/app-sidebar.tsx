@@ -29,7 +29,7 @@ export function AppSidebar({
         <aside
             className={cn(
                 "flex h-full min-h-0 flex-col border-r bg-sidebar text-sidebar-foreground",
-                collapsed ? "w-18" : "w-64"
+                collapsed ? "w-18" : "w-64 max-w-full"
             )}
         >
             {/* Brand */}

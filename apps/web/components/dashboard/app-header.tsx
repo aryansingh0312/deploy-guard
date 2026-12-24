@@ -43,6 +43,7 @@ export function AppHeader({
           size="icon"
           onClick={onOpenMobile}
           aria-label="Open navigation"
+          aria-haspopup="dialog"
           className="md:hidden"
         >
           <Menu className="size-5" />

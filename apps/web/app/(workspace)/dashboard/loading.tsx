@@ -3,7 +3,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 export default function DashboardLoading() {
     return (
-        <div className="space-y-6">
+        <div role="status" className="space-y-6">
+            <span className="sr-only">Loading dashboard overview</span>
             {/* Page header */}
             <div className="space-y-2">
                 <Skeleton className="h-8 w-48" />

@@ -69,6 +69,10 @@ export function DashboardShell({
 
     return (
         <div className="flex h-dvh overflow-hidden bg-background">
+            <a href="#dashboard-content"
+                className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground">
+                Skip to dashboard content
+            </a>
 
             {/* Desktop sidebar */}
             <div className="hidden shrink-0 md:block">
@@ -108,7 +112,8 @@ export function DashboardShell({
                     onOpenMobile={openMobileNavigation}
                 />
 
-                <main className="min-h-0 flex-1 overflow-y-auto">
+                <main id="dashboard-content" tabIndex={-1}
+                    className="min-h-0 flex-1 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
                     <div className="mx-auto max-w-[1600px] p-4 md:p-6 lg:p-8">
                         {children}
                     </div>

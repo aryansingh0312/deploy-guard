@@ -158,7 +158,7 @@ export function PullRequestFilters({
                 />
 
                 {isPending && (
-                    <LoaderCircle className="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />
+                    <LoaderCircle className="absolute right-3 top-1/2 size-4 -translate-y-1/2 motion-safe:animate-spin text-muted-foreground" />
                 )}
             </div>
 

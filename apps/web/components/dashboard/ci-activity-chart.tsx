@@ -118,12 +118,12 @@ export function CIActivityChart({
             </div>}
 
             {hasActivity && (
-                <details className="mt-3 text-xs">
-                    <summary className="cursor-pointer text-muted-foreground">Daily counts</summary>
-                    <table className="mt-2 w-full text-right tabular-nums">
+                <details className="mt-3 text-sm">
+                    <summary className="cursor-pointer py-2 text-muted-foreground focus-visible:outline-ring">Daily counts</summary>
+                    <table className="mt-2 w-full text-right text-xs tabular-nums sm:text-sm">
                         <caption className="sr-only">Daily recorded workflow outcomes in UTC</caption>
                         <thead>
-                            <tr><th className="text-left">Date</th><th>Passed</th><th>Failed</th><th>Other</th></tr>
+                            <tr><th scope="col" className="text-left">Date</th><th scope="col">Passed</th><th scope="col">Failed</th><th scope="col">Other</th></tr>
                         </thead>
                         <tbody>
                             {data.map(day => (

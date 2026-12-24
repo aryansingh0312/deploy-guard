@@ -2,8 +2,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 export default function RepositoriesLoading() {
     return (
-        <div className="space-y-6">
-            <div className="flex items-center justify-between gap-4">
+        <div role="status" className="space-y-6">
+            <span className="sr-only">Loading repositories</span>
+            <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="space-y-2">
                     <Skeleton className="h-8 w-44" />
                     <Skeleton className="h-4 w-64 max-w-full" />
