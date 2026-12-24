@@ -11,7 +11,8 @@ const instructions = [
   "Do not add prose, causes, confidence, links, commands or tools.",
 ].join(" ");
 
-const limits = { inputTokens: 2048, outputTokens: 256, outputBytes: 2048, timeoutMs: 5000 };
+export const investigationLimits = { inputTokens: 2048, outputTokens: 256, outputBytes: 2048, timeoutMs: 5000 } as const;
+export class InvestigationBudgetError extends Error {}
 type Prompt = Readonly<{ instructions: string; context: string }>;
 
 export interface InvestigationProvider {
@@ -22,7 +23,8 @@ export interface InvestigationProvider {
   }): Promise<string>;
 }
 
-const categorySchema = z.enum(["timeout", "typescript_error", "failed_tests", "dependency_resolution", "permission_denied"]);
+export const highlightCategories = ["timeout", "typescript_error", "failed_tests", "dependency_resolution", "permission_denied"] as const;
+const categorySchema = z.enum(highlightCategories);
 const output = z.strictObject({
   version: z.literal(1),
   highlights: z.array(z.strictObject({
@@ -133,6 +135,7 @@ export function reviewOrder(report: Report, assistance: NonNullable<ReturnType<t
 }
 
 export async function explainFailure(source: FailureEvidence, provider?: InvestigationProvider) {
+  const limits = investigationLimits;
   const report = analyzeFailure(source);
   const fallback = (reason: Reason) => ({ report, assistance: { status: "fallback", reason } } as const);
   if (!provider) return fallback("disabled");
@@ -167,7 +170,8 @@ export async function explainFailure(source: FailureEvidence, provider?: Investi
     if (!highlights) return fallback("invalid_output");
     if (!highlights.length) return fallback("abstained");
     return { report, assistance: { status: "validated", highlights } } as const;
-  } catch {
+  } catch (error) {
+    if (error instanceof InvestigationBudgetError) return fallback("budget");
     return fallback(controller.signal.aborted ? "timeout" : "provider_error");
   } finally {
     clearTimeout(timer);

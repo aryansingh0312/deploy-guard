@@ -95,5 +95,35 @@ when comparing actual usage. A local timeout cannot guarantee zero billing.
 5. Use fresh synthetic attempts. Saved version 2 reports retain their
    original assistance state. Do not silently regenerate historical reports.
 
+## O12 Gemini adapter · offline validation
+
+The [server-only adapter](../apps/web/lib/services/gemini-investigation.ts)
+implements the existing provider contract. It has no environment lookup,
+dashboard registration, SDK dependency or automatic retries. The factory
+requires an explicit key and a synchronous local counter for
+[`gemini-3.1-flash-lite`](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite).
+The test counter supplies synthetic values. Its model label checks configuration
+only. It cannot establish that token counting is accurate.
+
+1. Count the entire request locally, including the system instruction and
+   [response schema](https://ai.google.dev/gemini-api/docs/structured-output).
+   Reject invalid counts or more than 2,048 input tokens.
+2. Send a single POST to the fixed [generateContent endpoint](https://ai.google.dev/api/generate-content).
+   The key travels in a header. Disable caching and redirects, pass the
+   caller's five-second abort signal and request one JSON candidate.
+3. Bound the decoded HTTP body at 32 KiB while reading, even without a
+   length header. Require a complete STOP response with one model text
+   part. Reject missing or inconsistent usage, input undercounting and
+   more than 256 candidate plus thinking tokens. Usage checks happen
+   after generation and cannot prevent a charge for an underestimated request.
+4. Limit candidate text to 2,048 UTF-8 bytes. The existing service counts
+   output tokens locally and checks categories and exact ordered aliases.
+   A failed check preserves the deterministic report.
+
+Reproduce the offline checks with the test command above. Before live use,
+validate the local tokenizer, actual response shape, billed usage and
+account limits with a separately approved synthetic pilot. Do not connect
+repository data during that pilot.
+
 See [failure investigation](failure-investigation.md) for the evidence flow
 and the distinction between a CI diagnostic and a proven root cause.

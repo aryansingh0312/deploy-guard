@@ -1,4 +1,5 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createGeminiInvestigationProvider } from "@/lib/services/gemini-investigation";
 import { analyzeFailure, type FailureEvidence } from "@/lib/ci/failure-analysis";
 import { explainFailure, reviewOrder, type InvestigationProvider } from "@/lib/services/investigation-provider";
 
@@ -146,4 +147,116 @@ it("stops waiting and aborts even when the provider ignores cancellation", async
   });
   expect(provider.generate.mock.calls[0][0].signal.aborted).toBe(true);
   expect(provider.generate).toHaveBeenCalledTimes(1);
+});
+
+describe("Gemini transport with synthetic counts", () => {
+  const http = vi.fn<typeof fetch>();
+  const counter = {
+    model: "gemini-3.1-flash-lite" as const,
+    countRequest: vi.fn(() => 200), countText: vi.fn(() => 30),
+  };
+  const provider = createGeminiInvestigationProvider("test-key", counter);
+  const candidate = {
+    finishReason: "STOP", content: { role: "model", parts: [{ text: valid }] },
+  };
+  const usageMetadata = { promptTokenCount: 200, candidatesTokenCount: 30, thoughtsTokenCount: 4, totalTokenCount: 234 };
+  const ok = { candidates: [candidate], usageMetadata };
+  beforeEach(() => {
+    vi.stubGlobal("fetch", http.mockReset());
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  async function fallback(reason: string) {
+    expect(await explainFailure(source, provider)).toEqual({
+      report: analyzeFailure(source), assistance: { status: "fallback", reason },
+    });
+  }
+
+  it("counts the complete request locally and returns validated citations only", async () => {
+    http.mockResolvedValueOnce(Response.json(ok));
+    const result = await explainFailure(source, provider);
+    expect(result.assistance).toMatchObject({ status: "validated", highlights: [{
+      category: "failed_tests", evidenceIds: [job, job + ":line:9"],
+    }] });
+    expect(http).toHaveBeenCalledTimes(1);
+    const [url, init] = http.mock.calls[0];
+    expect(url).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent");
+    expect(init).toMatchObject({ method: "POST", redirect: "error", cache: "no-store",
+      headers: { "x-goog-api-key": "test-key" } });
+    expect(String(init?.body)).not.toMatch(/test-key|private|123456789|job:/i);
+    const body = JSON.parse(String(init?.body));
+    expect(body).not.toHaveProperty("tools");
+    expect(body).toMatchObject({ generationConfig: { maxOutputTokens: 256, candidateCount: 1,
+      responseMimeType: "application/json", responseJsonSchema: { required: ["version", "highlights"] } } });
+    expect(counter.countRequest).toHaveBeenCalledWith(body);
+    expect(counter.countText).toHaveBeenCalledWith(valid);
+  });
+
+  it("requires a compatible counter and blocks over-budget prompts before sending", async () => {
+    expect(() => createGeminiInvestigationProvider("", counter)).toThrow();
+    // @ts-expect-error Exercise the runtime guard for a misconfigured JavaScript caller.
+    expect(() => createGeminiInvestigationProvider("test-key", { ...counter, model: "other" })).toThrow();
+    counter.countRequest.mockReturnValueOnce(2049);
+    await fallback("budget");
+    expect(http).not.toHaveBeenCalled();
+  });
+
+  it("checks measured usage, thinking tokens and decoded UTF-8 bytes", async () => {
+    for (const usage of [
+      { ...usageMetadata, promptTokenCount: 201, totalTokenCount: 235 },
+      { ...usageMetadata, thoughtsTokenCount: 227, totalTokenCount: 457 },
+      { ...usageMetadata, totalTokenCount: 1 },
+    ]) {
+      http.mockResolvedValueOnce(Response.json({ ...ok, usageMetadata: usage }));
+      await fallback("budget");
+    }
+    http.mockResolvedValueOnce(Response.json({ ...ok, candidates: [{
+      ...candidate, content: { role: "model", parts: [{ text: "é".repeat(1025) }] },
+    }] }));
+    await fallback("budget");
+  });
+
+  it("rejects blocked, truncated, ambiguous and malformed responses", async () => {
+    for (const candidates of [[], [candidate, candidate], [{ ...candidate, finishReason: "MAX_TOKENS" }],
+      [{ ...candidate, finishReason: "SAFETY" }],
+      [{ ...candidate, content: { role: "model", parts: [{ text: valid, thought: true }] } }],
+    ]) {
+      http.mockResolvedValueOnce(Response.json({ candidates, usageMetadata }));
+      await fallback("provider_error");
+    }
+    http.mockResolvedValueOnce(new Response("{", { headers: { "content-type": "application/json" } }));
+    await fallback("provider_error");
+    http.mockResolvedValueOnce(Response.json({ ...ok, candidates: [{
+      ...candidate, content: { role: "model", parts: [{ text: valid.replace("E3", "E9") }] },
+    }] }));
+    await fallback("invalid_output");
+  });
+
+  it("cancels an oversized stream even without a length header", async () => {
+    const cancel = vi.fn();
+    const body = new ReadableStream({
+      start(controller) { controller.enqueue(new Uint8Array(32768)); controller.enqueue(new Uint8Array(1)); },
+      cancel,
+    });
+    http.mockResolvedValueOnce(new Response(body, { headers: { "content-type": "application/json" } }));
+    await fallback("provider_error");
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it("never retries HTTP errors or surfaces provider error text", async () => {
+    for (const status of [401, 429, 503]) {
+      http.mockResolvedValueOnce(new Response("private error", { status }));
+      await fallback("provider_error");
+    }
+    expect(http).toHaveBeenCalledTimes(3);
+  });
+
+  it("passes the five-second abort signal to fetch", async () => {
+    vi.useFakeTimers();
+    http.mockImplementationOnce(() => new Promise(() => {}));
+    const pending = fallback("timeout");
+    await vi.advanceTimersByTimeAsync(5000);
+    await pending;
+    expect(http.mock.calls[0][1]?.signal?.aborted).toBe(true);
+  });
 });
