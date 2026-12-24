@@ -3,6 +3,8 @@ import "server-only";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { assessPreRun } from "@/lib/ci/rules";
+import { investigationInput } from "@/lib/ci/investigation";
+import { reportVersion } from "@/lib/ci/saved-investigation";
 import { requireWorkspacePermission } from "@/lib/dal/workspaces";
 import { prisma } from "@/lib/prisma";
 import type { predictionResult } from "@/lib/services/ml-client";
@@ -47,8 +49,19 @@ const inputs = z.object({
   churn: z.int().nonnegative().nullable(),
 });
 
+function investigationLabel(row?: { status: string; expiresAt: Date | null }) {
+  if (!row) return "Not started";
+  if (row.status === "LIMITED") return "Limited report saved";
+  if (row.status === "FAILED") return "Failed";
+  if (row.status === "RUNNING" && row.expiresAt) {
+    return row.expiresAt > new Date() ? "Running" : "Expired";
+  }
+  return "Status unavailable";
+}
+
 export async function getAssessments(workspaceId: string, params: SearchParams = {}) {
   await requireWorkspacePermission(workspaceId, "assessment:read");
+  await requireWorkspacePermission(workspaceId, "repository:read");
   const repositoryId = getSingleParam(params.repository) || undefined;
   const filter = severity.safeParse(getSingleParam(params.severity)).data;
   const coverage = inputs.shape.coverage.safeParse(getSingleParam(params.coverage)).data;
@@ -79,8 +92,31 @@ export async function getAssessments(workspaceId: string, params: SearchParams =
     },
   });
 
+  // Outcomes arrive after the cutoff. Keep them out of rule replay and prediction inputs.
+  const runs = rows.length ? await prisma.workflowRun.findMany({
+    where: {
+      repository: { workspaceId },
+      OR: rows.map(({ snapshot: s }) => ({
+        repositoryId: s.repository.id, githubRunId: s.githubRunId, attempt: s.attempt, headSha: s.headSha,
+      })),
+    },
+    select: {
+      repositoryId: true, githubRunId: true, attempt: true, headSha: true, status: true, conclusion: true,
+      investigations: { where: { version: reportVersion }, select: { status: true, expiresAt: true } },
+    },
+  }) : [];
+
   const items = rows.map(({ snapshotId, snapshot, ruleVersion, severity, findings }) => {
     const { repository, cutoff, githubRunId, headSha, pullNumber, trigger, filesChanged } = snapshot;
+    const run = runs.find(r => r.repositoryId === repository.id && r.githubRunId === githubRunId &&
+      r.attempt === snapshot.attempt && r.headSha === headSha);
+    const eligible = run?.status === "COMPLETED" &&
+      (run.conclusion === "FAILURE" || run.conclusion === "TIMED_OUT") &&
+      investigationInput.safeParse({ repositoryId: repository.id, githubRunId, attempt: snapshot.attempt }).success;
+    const workflow = run ? {
+      status: run.status, conclusion: run.conclusion,
+      investigation: eligible ? investigationLabel(run.investigations[0]) : null,
+    } : null;
     const parsed = inputs.safeParse({ ...snapshot, churn: snapshot.churn === null ? null : Number(snapshot.churn) });
     // Replay v1 and require an exact match before exposing any stored JSON to the UI.
     const replay = parsed.success && ruleVersion === 1
@@ -88,7 +124,7 @@ export async function getAssessments(workspaceId: string, params: SearchParams =
     const report = replay && replay.severity === severity && isDeepStrictEqual(replay.findings, findings)
       ? replay : null;
     return { id: snapshotId, repository, cutoff, githubRunId, attempt: snapshot.attempt, headSha, pullNumber, trigger, report,
-      prediction: predictionSummary(snapshot.predictions[0]) };
+      workflow, prediction: predictionSummary(snapshot.predictions[0]) };
   });
   return { items, repositories, repositoryId, severity: filter, coverage, page, pageSize, total, totalPages };
 }

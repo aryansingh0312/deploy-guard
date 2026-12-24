@@ -5,6 +5,7 @@ import { expect, it } from "vitest";
 import { AssessmentCard } from "@/components/dashboard/assessment-card";
 import { getAssessments } from "@/lib/dal/assessments";
 import { assessPreRun } from "@/lib/ci/rules";
+import { reportVersion } from "@/lib/ci/saved-investigation";
 import { prisma } from "@/lib/prisma";
 import { getRepositories } from "@/lib/dal/repositories";
 import { getPullRequests } from "@/lib/dal/pull-requests";
@@ -105,6 +106,68 @@ it("displays the highest ML attempt per snapshot separately from rule evidence",
     { attempt: 1, recordedAt, label: "Check failed", message: "The prediction service could not be reached." },
     { attempt: 2, recordedAt, label: "Unavailable", message: "No model is approved for live predictions." },
   ]);
+});
+
+it("matches outcomes by workspace, repository, run, attempt and revision without changing risk", async () => {
+  const { user, workspace, repository } = await createWorkspaceFixture("outcomes");
+  const foreign = await createWorkspaceFixture("other-outcomes");
+  authenticateAs(user);
+  for (let i = 1; i <= 5; i++) await record(repository.id, i, 500);
+  const before = await getAssessments(workspace.id);
+  const run = { repositoryId: repository.id, githubRunId: "1", headSha: "a".repeat(40),
+    workflowName: "Build", status: "COMPLETED", conclusion: "FAILURE" } as const;
+  await prisma.workflowRun.createMany({ data: [
+    { ...run, repositoryId: foreign.repository.id },
+    { ...run, attempt: 2 },
+    { ...run, headSha: "b".repeat(40) },
+    { ...run, githubRunId: "2", conclusion: "SUCCESS" },
+    { ...run, githubRunId: "3", status: "IN_PROGRESS", conclusion: null },
+    { ...run, githubRunId: "4", conclusion: null },
+    { ...run, githubRunId: "5", conclusion: "TIMED_OUT" },
+  ] });
+  const { items } = await getAssessments(workspace.id);
+  expect(items.map(i => i.report)).toEqual(before.items.map(i => i.report));
+  const [timeout, unknown, active, success, missing] = items.map(item =>
+    renderToStaticMarkup(createElement(AssessmentCard, { item })));
+  expect(missing).toContain("No matching attempt recorded");
+  expect(success).toContain("Success");
+  expect(success).toContain("Not applicable");
+  expect(active).toContain("Awaiting completion");
+  expect(unknown).toContain("Outcome unavailable");
+  for (const html of [unknown, active, success, missing]) expect(html).not.toContain("/dashboard/investigator");
+  expect(timeout).toContain("Timed out");
+  expect(timeout).toContain("Not started");
+  expect(timeout).toContain(`/dashboard/investigator?repositoryId=${repository.id}&amp;githubRunId=5&amp;attempt=1`);
+  expect(await prisma.investigation.count()).toBe(0);
+});
+
+it("shows only current investigation metadata and distinguishes expired claims", async () => {
+  const { user, workspace, repository } = await createWorkspaceFixture("reports");
+  authenticateAs(user);
+  await record(repository.id, 1, 0);
+  const run = await prisma.workflowRun.create({ data: {
+    repositoryId: repository.id, githubRunId: "1", headSha: "a".repeat(40),
+    workflowName: "Build", status: "COMPLETED", conclusion: "FAILURE",
+  } });
+  const key = { workflowRunId: run.id, version: reportVersion };
+  await prisma.investigation.create({ data: { ...key, version: reportVersion - 1,
+    status: "FAILED", finishedAt: new Date() } });
+  const read = async () => (await getAssessments(workspace.id)).items[0].workflow;
+  expect((await read())?.investigation).toBe("Not started");
+  for (const [status, expiresAt, label] of [
+    ["RUNNING", new Date(Date.now() + 60000), "Running"],
+    ["RUNNING", new Date(0), "Expired"],
+    ["FAILED", null, "Failed"],
+    ["LIMITED", null, "Limited report saved"],
+  ] as const) {
+    const data = { status, expiresAt, claimId: expiresAt ? randomUUID() : null,
+      finishedAt: expiresAt ? null : new Date(),
+      ...(status === "LIMITED" && { evidence: {}, report: { version: reportVersion, marker: "private" },
+        providerStatus: "fallback", fallbackReason: "disabled" }) };
+    await prisma.investigation.upsert({ where: { workflowRunId_version: key },
+      create: { ...key, ...data }, update: data });
+    expect(await read()).toEqual({ status: "COMPLETED", conclusion: "FAILURE", investigation: label });
+  }
 });
 
 it("filters evidence coverage before counting and paginating assessments", async () => {

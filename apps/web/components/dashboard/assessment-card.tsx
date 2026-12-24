@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { GitCommitHorizontal, Workflow } from "lucide-react";
+import { WorkflowStatus } from "@/components/ci-history/workflow-status";
 import { Badge, badgeVariants } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import type { AssessmentItem } from "@/lib/dal/assessments";
@@ -14,8 +15,18 @@ const titles = {
 const labels = { low: "Low", medium: "Medium", unknown: "Unknown" };
 const fields = { coverage: "Coverage", ci: "CI files", dependencies: "Dependencies", churn: "Churn" };
 
+function inactiveInvestigation(workflow: AssessmentItem["workflow"]) {
+  if (!workflow || workflow.status === "UNKNOWN") return "Unavailable";
+  if (workflow.status !== "COMPLETED") return "Awaiting completion";
+  if (!workflow.conclusion || workflow.conclusion === "FAILURE" || workflow.conclusion === "TIMED_OUT") {
+    return "Unavailable";
+  }
+  return "Not applicable";
+}
+
 export function AssessmentCard({ item }: { item: AssessmentItem }) {
   const { repository, report, cutoff, githubRunId, headSha, pullNumber, prediction } = item;
+  const { workflow } = item;
   const history = new URLSearchParams({ repository: repository.id, run: githubRunId, attempt: String(item.attempt) });
   const commit = new URLSearchParams({ repository: repository.id, q: headSha });
   const link = "inline-flex items-center gap-1.5 hover:text-primary hover:underline focus-visible:outline-ring";
@@ -102,6 +113,33 @@ export function AssessmentCard({ item }: { item: AssessmentItem }) {
           </div>
           {prediction && <p className="text-muted-foreground">{prediction.message}</p>}
         </section>
+        <dl className="grid gap-3 border-t pt-3 text-sm lg:grid-cols-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <dt className="font-medium">Workflow outcome</dt>
+            <dd>
+              {!workflow ? "No matching attempt recorded" :
+                workflow.status === "COMPLETED" && !workflow.conclusion ? "Outcome unavailable" :
+                  <WorkflowStatus status={workflow.status} conclusion={workflow.conclusion} />}
+            </dd>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <dt className="font-medium">Investigation</dt>
+            <dd className="flex flex-wrap items-center gap-2">
+              {workflow?.investigation ? (
+                <>
+                  <Badge variant="outline">{workflow.investigation}</Badge>
+                  <Link prefetch={false} className="text-primary underline underline-offset-4 focus-visible:outline-ring"
+                    href={{ pathname: "/dashboard/investigator", query: {
+                      repositoryId: repository.id, githubRunId, attempt: item.attempt,
+                    } }}>
+                    Open Investigator
+                    <span className="sr-only"> for run {githubRunId} attempt {item.attempt}</span>
+                  </Link>
+                </>
+              ) : inactiveInvestigation(workflow)}
+            </dd>
+          </div>
+        </dl>
       </CardContent>
     </Card>
   );
