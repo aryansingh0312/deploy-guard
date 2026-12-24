@@ -28,7 +28,7 @@ const errors = {
   invalid_response: "The service response could not be verified.",
 } satisfies Record<Extract<Result, { ok: false }>["reason"], string>;
 
-function predictionSummary(row?: {
+export function predictionSummary(row?: {
   evaluationAttempt: number; recordedAt: Date; status: string; reason: string;
 }) {
   if (!row) return null;

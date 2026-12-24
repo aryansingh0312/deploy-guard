@@ -1,4 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { getModelAnalytics } from "@/lib/dal/model-analytics";
+import { OfflineBenchmark, PredictionHistory, WorkspaceMetrics } from "@/components/dashboard/model-analytics";
 import { expect, it } from "vitest";
 import { getLatestPrediction, recordPrediction } from "@/lib/dal/predictions";
 import { prisma } from "@/lib/prisma";
@@ -19,6 +23,60 @@ async function fixture(label: string) {
   authenticateAs(user);
   return { workspaceId: workspace.id, repository, user, snapshot };
 }
+
+it("separates undefined coverage and offline measurements from workspace results", async () => {
+  const { user, workspace } = await createWorkspaceFixture("empty-analytics");
+  authenticateAs(user);
+  const data = await getModelAnalytics(workspace.id, {});
+  expect(data).toMatchObject({ coverage: null, counts: { total: 0, pairs: 0 }, items: [] });
+  expect(renderToStaticMarkup(createElement(WorkspaceMetrics, { data }))).not.toContain("0%");
+  expect(renderToStaticMarkup(createElement(PredictionHistory, { items: [] }))).toContain("No pre-run snapshots");
+  const offline = renderToStaticMarkup(createElement(OfflineBenchmark));
+  expect(offline).toContain("111,231 runs");
+  expect(offline).toContain("29,540 runs");
+  expect(offline).toContain("18.21%");
+  expect(offline).toContain("missed every push failure");
+});
+
+it("counts one latest check per first attempt and matches only scoped binary outcomes", async () => {
+  const other = await fixture("outside-analytics");
+  const { workspaceId, repository, snapshot } = await fixture("analytics");
+  const run = { repositoryId: repository.id, githubRunId: snapshot.githubRunId, headSha: snapshot.headSha,
+    status: "COMPLETED", conclusion: "FAILURE", workflowName: "Build" } as const;
+  await prisma.workflowRun.createMany({ data: [
+    run, { ...run, repositoryId: other.repository.id, conclusion: "SUCCESS" },
+    { ...run, attempt: 2, conclusion: "SUCCESS" },
+    { ...run, githubRunId: "124", conclusion: "CANCELLED" },
+    { ...run, githubRunId: "125", headSha: "b".repeat(40) },
+  ] });
+  const extra = (githubRunId: string, attempt = 1) => prisma.featureSnapshot.create({ data: {
+    repositoryId: repository.id, githubRunId, attempt, workflowId: "55", headSha: snapshot.headSha,
+    requestDelivery: randomUUID(), trigger: "push", schemaVersion: 1, coverage: "unavailable",
+    cutoff: new Date(snapshot.cutoff.getTime() - Number(githubRunId)),
+  } });
+  const cancelled = await extra("124");
+  await extra("125");
+  await recordPrediction(workspaceId, snapshot.id, 1, timeout);
+  await recordPrediction(workspaceId, snapshot.id, 2, unavailable);
+  await recordPrediction(workspaceId, cancelled.id, 1, timeout);
+  const data = await getModelAnalytics(workspaceId, {});
+  expect(data.counts).toEqual({ total: 3, checked: 2, errors: 1, unavailable: 1, outcomes: 1, pairs: 0 });
+  expect(data.coverage).toBeCloseTo(2 / 3);
+  expect(data.items).toMatchObject([
+    { conclusion: "FAILURE", prediction: { attempt: 2, label: "Unavailable" } },
+    { conclusion: "CANCELLED", prediction: { label: "Check failed" } },
+    { status: null, conclusion: null, prediction: null },
+  ]);
+  const html = renderToStaticMarkup(createElement(PredictionHistory, { items: data.items }));
+  expect(html).toContain(`repository=${repository.id}&amp;run=123&amp;attempt=1`);
+  expect(html).toContain("No matching run");
+  expect(html).not.toContain(other.repository.fullName);
+  await expect(getModelAnalytics(other.workspaceId, {})).rejects.toThrow();
+  for (let i = 126; i <= 133; i++) await extra(String(i));
+  expect(await getModelAnalytics(workspaceId, { page: "999" })).toMatchObject({
+    counts: { total: 11, checked: 2 }, page: 2, totalPages: 2, items: [{ githubRunId: "133" }],
+  });
+});
 
 it("preserves the first concurrent result and orders deliberate retries by attempt", async () => {
   const { workspaceId, snapshot } = await fixture("race");
