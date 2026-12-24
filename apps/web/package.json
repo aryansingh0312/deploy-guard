@@ -9,6 +9,8 @@
     "lint": "eslint",
     "github:check": "node --conditions=react-server --import tsx scripts/check-github-config.ts",
     "github:verify": "node --conditions=react-server --import tsx scripts/verify-github-app.ts",
+    "gemini:setup": "node --conditions=react-server --import tsx scripts/setup-gemini-tokenizer.ts",
+    "gemini:check": "node --conditions=react-server --import tsx scripts/check-gemini-tokenizer.ts",
     "webhooks:worker": "node --conditions=react-server --import tsx scripts/webhook-worker.ts",
     "webhooks:recover": "node --conditions=react-server --import tsx scripts/recover-workflows.ts",
     "webhooks:cleanup": "node --conditions=react-server --import tsx scripts/webhook-cleanup.ts",
@@ -22,6 +24,7 @@
   "dependencies": {
     "@auth/prisma-adapter": "^2.11.3",
     "@base-ui/react": "^1.9.0",
+    "@huggingface/tokenizers": "0.3.0",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
     "class-variance-authority": "^0.7.1",

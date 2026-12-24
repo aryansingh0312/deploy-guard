@@ -8,6 +8,7 @@ import {
 const model = "gemini-3.1-flash-lite";
 const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent";
 const maxEnvelopeBytes = 32 * 1024;
+const pilotRequests = 20;
 
 const responseJsonSchema = {
   type: "object", additionalProperties: false, required: ["version", "highlights"],
@@ -26,7 +27,7 @@ const responseJsonSchema = {
   },
 } as const;
 
-function requestBody({ instructions, context }: { instructions: string; context: string }) {
+export function geminiRequestBody({ instructions, context }: { instructions: string; context: string }) {
   return {
     systemInstruction: { parts: [{ text: instructions }] },
     contents: [{ role: "user", parts: [{ text: context }] }],
@@ -41,7 +42,7 @@ function requestBody({ instructions, context }: { instructions: string; context:
 // The remote countTokens API cannot satisfy this synchronous contract.
 export interface GeminiLocalCounter {
   model: typeof model;
-  countRequest(request: ReturnType<typeof requestBody>): number;
+  countRequest(request: ReturnType<typeof geminiRequestBody>): number;
   countText(text: string): number;
 }
 
@@ -94,35 +95,51 @@ async function readResponse(response: Response, signal: AbortSignal) {
 // No environment lookup or automatic registration. Only the server can supply
 // credentials and a verified local counter. The dashboard remains unconfigured.
 export function createGeminiInvestigationProvider(apiKey: string, counter: GeminiLocalCounter): InvestigationProvider {
-  if (!apiKey.trim() || counter?.model !== model || typeof counter.countRequest !== "function" ||
+  if (typeof apiKey !== "string" || !/^[\x21-\x7e]{1,512}$/.test(apiKey) ||
+      counter?.model !== model || typeof counter.countRequest !== "function" ||
       typeof counter.countText !== "function") throw new Error("Invalid Gemini configuration");
+  // A pilot must reuse one instance. This is not a persistent billing quota.
+  let remaining = pilotRequests;
+  let busy = false;
   return {
     countTokens(input) {
-      return typeof input === "string" ? counter.countText(input) : counter.countRequest(requestBody(input));
+      return typeof input === "string" ? counter.countText(input) : counter.countRequest(geminiRequestBody(input));
     },
     async generate(request) {
-      const { signal, maxOutputBytes, maxOutputTokens } = request;
-      signal.throwIfAborted();
-      const body = requestBody(request);
-      const inputTokens = counter.countRequest(body);
-      if (!Number.isSafeInteger(inputTokens) || inputTokens < 1 || inputTokens > limits.inputTokens ||
-          maxOutputTokens !== limits.outputTokens || maxOutputBytes !== limits.outputBytes) {
-        throw new InvestigationBudgetError();
+      if (busy || remaining === 0) throw new InvestigationBudgetError();
+      busy = true;
+      try {
+        return await send(request);
+      } finally {
+        busy = false;
       }
-      const response = await fetch(endpoint, {
-        method: "POST", signal, cache: "no-store", redirect: "error",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-        body: JSON.stringify(body),
-      });
-      const { candidates, usageMetadata: usage } = await readResponse(response, signal);
-      const generated = usage.candidatesTokenCount + usage.thoughtsTokenCount;
-      if (usage.promptTokenCount > inputTokens || generated > maxOutputTokens ||
-          usage.totalTokenCount !== usage.promptTokenCount + generated) {
-        throw new InvestigationBudgetError();
-      }
-      const raw = candidates[0].content.parts[0].text;
-      if (Buffer.byteLength(raw) > maxOutputBytes) throw new InvestigationBudgetError();
-      return raw;
     },
   };
+
+  async function send(request: Parameters<InvestigationProvider["generate"]>[0]) {
+    const { signal, maxOutputBytes, maxOutputTokens } = request;
+    signal.throwIfAborted();
+    const body = geminiRequestBody(request);
+    const inputTokens = counter.countRequest(body);
+    if (!Number.isSafeInteger(inputTokens) || inputTokens < 1 || inputTokens > limits.inputTokens ||
+        maxOutputTokens !== limits.outputTokens || maxOutputBytes !== limits.outputBytes) {
+      throw new InvestigationBudgetError();
+    }
+    remaining--;
+    const response = await fetch(endpoint, {
+      method: "POST", signal, cache: "no-store", redirect: "error",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+      body: JSON.stringify(body),
+    });
+    if (response.status === 429) remaining = 0;
+    const { candidates, usageMetadata: usage } = await readResponse(response, signal);
+    const generated = usage.candidatesTokenCount + usage.thoughtsTokenCount;
+    if (usage.promptTokenCount > inputTokens || generated > maxOutputTokens ||
+        usage.totalTokenCount !== usage.promptTokenCount + generated) {
+      throw new InvestigationBudgetError();
+    }
+    const raw = candidates[0].content.parts[0].text;
+    if (Buffer.byteLength(raw) > maxOutputBytes) throw new InvestigationBudgetError();
+    return raw;
+  }
 }

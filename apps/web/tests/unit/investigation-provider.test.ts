@@ -155,13 +155,14 @@ describe("Gemini transport with synthetic counts", () => {
     model: "gemini-3.1-flash-lite" as const,
     countRequest: vi.fn(() => 200), countText: vi.fn(() => 30),
   };
-  const provider = createGeminiInvestigationProvider("test-key", counter);
+  let provider: InvestigationProvider;
   const candidate = {
     finishReason: "STOP", content: { role: "model", parts: [{ text: valid }] },
   };
   const usageMetadata = { promptTokenCount: 200, candidatesTokenCount: 30, thoughtsTokenCount: 4, totalTokenCount: 234 };
   const ok = { candidates: [candidate], usageMetadata };
   beforeEach(() => {
+    provider = createGeminiInvestigationProvider("test-key", counter);
     vi.stubGlobal("fetch", http.mockReset());
   });
   afterEach(() => { vi.unstubAllGlobals(); });
@@ -194,6 +195,7 @@ describe("Gemini transport with synthetic counts", () => {
 
   it("requires a compatible counter and blocks over-budget prompts before sending", async () => {
     expect(() => createGeminiInvestigationProvider("", counter)).toThrow();
+    expect(() => createGeminiInvestigationProvider("key\nother", counter)).toThrow();
     // @ts-expect-error Exercise the runtime guard for a misconfigured JavaScript caller.
     expect(() => createGeminiInvestigationProvider("test-key", { ...counter, model: "other" })).toThrow();
     counter.countRequest.mockReturnValueOnce(2049);
@@ -244,17 +246,27 @@ describe("Gemini transport with synthetic counts", () => {
   });
 
   it("never retries HTTP errors or surfaces provider error text", async () => {
-    for (const status of [401, 429, 503]) {
+    for (const status of [401, 503, 429]) {
       http.mockResolvedValueOnce(new Response("private error", { status }));
       await fallback("provider_error");
     }
+    await fallback("budget");
     expect(http).toHaveBeenCalledTimes(3);
+  });
+
+  it("counts failed requests toward the 20-call pilot cap", async () => {
+    http.mockRejectedValue(new Error("network failure"));
+    for (let i = 0; i < 20; i++) await fallback("provider_error");
+    await fallback("budget");
+    expect(http).toHaveBeenCalledTimes(20);
   });
 
   it("passes the five-second abort signal to fetch", async () => {
     vi.useFakeTimers();
     http.mockImplementationOnce(() => new Promise(() => {}));
     const pending = fallback("timeout");
+    await fallback("budget");
+    expect(http).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(5000);
     await pending;
     expect(http.mock.calls[0][1]?.signal?.aborted).toBe(true);

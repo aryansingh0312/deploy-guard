@@ -125,5 +125,44 @@ validate the local tokenizer, actual response shape, billed usage and
 account limits with a separately approved synthetic pilot. Do not connect
 repository data during that pilot.
 
+## O13 local tokenization and pilot limits
+
+Google's [experimental Python tokenizer loader](https://github.com/googleapis/python-genai/blob/main/google/genai/_local_tokenizer_loader.py)
+maps Gemini 3.1 Flash-Lite to [Gemma 4 E4B IT](https://huggingface.co/google/gemma-4-E4B-it/tree/4ecc2ba63bcac23ba4a767fc87025b1450f84c9c).
+The setup command downloads only the Apache-2.0 tokenizer JSON and its
+configuration (about 32 MB combined). The revision, sizes and SHA-256
+digests are pinned in [gemini-tokenizer.ts](../apps/web/lib/services/gemini-tokenizer.ts).
+Both setup and load check integrity. Removing the web package's node_modules
+also removes the cache. Run setup again if needed.
+
+From the repository root, run setup once with network access. The second
+command works offline without Python, an API key or database access.
+
+```powershell
+pnpm --filter web gemini:setup
+pnpm --filter web gemini:check
+```
+
+The check uses the real evidence projection and request builder with synthetic
+inputs and a fixed reply. JavaScript @huggingface/tokenizers 0.3.0 and Python
+tokenizers 0.22.2 produced identical token IDs for 12 vectors and the serialized
+request with special-token insertion disabled. The full JSON request counted
+372 tokens and the reply counted 23. If the prompt or schema changes, compare
+the updated JSON with the reference implementation before updating the check.
+
+**Billing remains unverified.** The local counter tokenizes the exact JSON
+sent over HTTP, including schema, field names and escaping. Google may apply
+different framing internally. Neither the local count nor the cross-check
+establishes billed usage. Compare against usage metadata during a separately
+approved synthetic pilot. Keep real repository evidence and the dashboard
+disconnected until then.
+
+One adapter instance admits one request at a time, counts every attempted
+POST against 20 slots and stops after a 429. Reuse one instance for the
+entire pilot. Restarting or creating another instance resets this in-memory
+limit. It cannot enforce shared account quotas or a durable spend ceiling.
+The key check only rejects malformed header values. Authentication and
+actual account limits still require provider verification.
+
 See [failure investigation](failure-investigation.md) for the evidence flow
 and the distinction between a CI diagnostic and a proven root cause.
