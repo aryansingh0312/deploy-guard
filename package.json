@@ -2,6 +2,10 @@
   "name": "deployguard",
   "version": "0.1.0",
   "private": true,
+  "packageManager": "pnpm@12.28.0",
+  "engines": {
+    "node": "22.x"
+  },
   "description": "AI-powered deployment risk intelligence platform",
   "scripts": {
     "dev": "pnpm --filter web dev",
