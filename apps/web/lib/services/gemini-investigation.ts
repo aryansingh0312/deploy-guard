@@ -94,7 +94,15 @@ async function readResponse(response: Response, signal: AbortSignal) {
 
 // No environment lookup or automatic registration. Only the server can supply
 // credentials and a verified local counter. The dashboard remains unconfigured.
-export function createGeminiInvestigationProvider(apiKey: string, counter: GeminiLocalCounter): InvestigationProvider {
+export type GeminiMetrics = {
+  httpStatus: number;
+  localInput: number;
+  usage?: z.infer<typeof envelope>["usageMetadata"];
+};
+
+export function createGeminiInvestigationProvider(
+  apiKey: string, counter: GeminiLocalCounter, observe?: (metrics: GeminiMetrics) => void,
+): InvestigationProvider {
   if (typeof apiKey !== "string" || !/^[\x21-\x7e]{1,512}$/.test(apiKey) ||
       counter?.model !== model || typeof counter.countRequest !== "function" ||
       typeof counter.countText !== "function") throw new Error("Invalid Gemini configuration");
@@ -132,7 +140,10 @@ export function createGeminiInvestigationProvider(apiKey: string, counter: Gemin
       body: JSON.stringify(body),
     });
     if (response.status === 429) remaining = 0;
+    const metrics = { httpStatus: response.status, localInput: inputTokens };
+    observe?.(metrics);
     const { candidates, usageMetadata: usage } = await readResponse(response, signal);
+    observe?.({ ...metrics, usage: { ...usage } });
     const generated = usage.candidatesTokenCount + usage.thoughtsTokenCount;
     if (usage.promptTokenCount > inputTokens || generated > maxOutputTokens ||
         usage.totalTokenCount !== usage.promptTokenCount + generated) {

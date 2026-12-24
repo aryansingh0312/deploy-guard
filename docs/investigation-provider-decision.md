@@ -164,5 +164,73 @@ limit. It cannot enforce shared account quotas or a durable spend ceiling.
 The key check only rejects malformed header values. Authentication and
 actual account limits still require provider verification.
 
+## O14 synthetic pilot
+
+The [runner](../apps/web/scripts/gemini-pilot.ts) accepts no repository,
+prompt, log or database input. Each run uses four fixed
+[synthetic cases](../apps/web/lib/services/gemini-pilot.ts). No command
+below enables the provider in the dashboard. Running without the live flag
+sends zero requests.
+
+```powershell
+pnpm --filter web gemini:check
+pnpm --filter web gemini:pilot
+```
+
+For a separately authorized live run, put a server-only `GEMINI_API_KEY`
+in the ignored `apps/web/.env.local` file. Check the project's quota and
+billing settings in [Google AI Studio](https://aistudio.google.com/apikey).
+Keep the value out of command arguments, source control and chat. Each
+invocation below can incur charges for up to four sequential calls.
+
+```powershell
+pnpm --filter web gemini:pilot --live
+```
+
+The first two cases swap compiler and assertion diagnostics. Under the
+synthetic rubric the compiler check takes precedence in both. The third
+assumes dependency resolution blocks compilation. For the fourth, neither
+the permission nor assertion diagnostic establishes precedence, so the
+expected response is abstention. Only the first three cases contribute to
+the ranking score. The baseline matches one of those three. The model
+receives no reference answers. This tiny rubric tests ordering sensitivity
+and cannot establish real debugging quality.
+
+Compare local serialized request tokens with promptTokenCount, and local
+reply tokens with candidatesTokenCount. Review thoughtsTokenCount separately.
+Latency includes local processing. Usage metadata is a measurement, not
+an invoice. The runner prints only approved categories, counts, timing and
+statuses. It stops after the first failed validation, budget check, timeout
+or transport error without retrying. A partial run cannot establish a full
+score. HTTP errors may have no usage measurements.
+
+### Live results · 2026-12-24
+
+One synthetic run of Gemini 3.1 Flash-Lite returned four HTTP 200 responses
+with valid categories and citations. No repository data was sent.
+
+| Expected first check | Baseline and Gemini first check | Latency (ms) | Local input | API input | API output |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Compiler | Compiler | 1,622 | 372 | 190 | 38 |
+| Compiler | Assertion | 2,659 | 372 | 190 | 38 |
+| Dependencies | Compiler | 2,854 | 372 | 190 | 38 |
+| Abstain | Permissions | 2,864 | 373 | 191 | 39 |
+
+Both methods matched the priority rubric in 1 of 3 ranked cases. Gemini
+did not abstain in the ambiguous case. Swapping the first pair changed
+the selection. This suggests order sensitivity in this sample. The prompt
+did not specify the rubric's prerequisite assumptions, so a mismatch cannot
+establish that a suggested check was wrong for a real workflow.
+
+Mean elapsed time was 2.50 seconds. Google reported 761 prompt tokens,
+153 candidate tokens and zero thinking tokens. Local output counts matched.
+The serialized input count exceeded reported prompt usage by 182 per case.
+Keep the preflight budget unchanged. This gap may vary across requests.
+Actual charges and remaining project quotas were not verified.
+
+Keep dashboard ranking deterministic. Before considering another live trial,
+define a review policy that can be inferred from the allowed evidence, add
+permutations and abstention cases, and compare with a simple local rule.
+
 See [failure investigation](failure-investigation.md) for the evidence flow
 and the distinction between a CI diagnostic and a proven root cause.

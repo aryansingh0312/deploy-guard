@@ -11,6 +11,7 @@
     "github:verify": "node --conditions=react-server --import tsx scripts/verify-github-app.ts",
     "gemini:setup": "node --conditions=react-server --import tsx scripts/setup-gemini-tokenizer.ts",
     "gemini:check": "node --conditions=react-server --import tsx scripts/check-gemini-tokenizer.ts",
+    "gemini:pilot": "node --conditions=react-server --import tsx scripts/gemini-pilot.ts",
     "webhooks:worker": "node --conditions=react-server --import tsx scripts/webhook-worker.ts",
     "webhooks:recover": "node --conditions=react-server --import tsx scripts/recover-workflows.ts",
     "webhooks:cleanup": "node --conditions=react-server --import tsx scripts/webhook-cleanup.ts",
