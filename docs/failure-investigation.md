@@ -289,6 +289,44 @@ The provider can neither set the first check nor supply display text.
 The dashboard makes no live model calls. The stored version 2 report,
 primary category, evidence and provider selection order remain unchanged.
 
+## O18 validation, 2026-12-24
+
+The server checks workspace access and resolves the repository, run and
+attempt before collecting evidence. Starting a report claims the attempt
+to avoid duplicate work. The bounded scanner emits diagnostic codes and
+physical line numbers from one failed job. Optional provider highlights
+must reference allowed evidence. Saved reports are checked against
+deterministic analysis before display. Reading a report requires no new
+provider call.
+
+Manual engineering review used one saved controlled run and five synthetic
+inputs. For each case we checked citation location, diagnostic category,
+a specific safe next action and whether the evidence justified prioritizing
+one check. These are fixture expectations, with no independent accuracy study.
+
+| Input | Observed evidence and action | Priority decision |
+| --- | --- | --- |
+| Controlled run 51379882613, attempt 1 | Failed tests, job 158746551881 line 46. Inspect assertion and rerun at that revision. | Single finding |
+| Instruction and credential fields followed by TS2322 | Only compiler error at line 4. Reproduce type check. | Single finding |
+| Log unavailable | Unknown, run reference only. Review failed job in Actions. | Withheld |
+| Assertion, compiler error, ERESOLVE | All three lines retained. Compare manifest, lockfile and package manager at line 3. | Dependencies first |
+| Permission denied and assertion | Lines 1 and 2. Check required permissions and inspect assertion. | Withheld |
+| Oversized first line, assertion and compiler error | Partial scan, lines 2 and 3. Inspect assertion and reproduce type check. | Withheld |
+
+All six matched expectations after the fix. Initially a synthetic
+GEMINI_API_KEY field containing ERESOLVE incorrectly prioritized dependencies.
+Underscores prevent a word boundary before the credential suffix. The scanner
+now skips those colon-delimited fields before matching diagnostics. Existing
+saved signals cannot be rescanned from codes alone. Ordinary printed text
+can still imitate a diagnostic, so the suggested checks remain advisory.
+
+Unit tests cover instruction filtering, sensitive fields, missing and partial
+evidence. Integration tests exercise workspace isolation and follow mixed
+logs through a mocked provider, storage and rendering. Both an invented E99
+citation and a provider exception leave deterministic findings intact without
+exposing the test marker. No live provider calls were made in this review.
+Verify account quotas and billing before considering real evidence.
+
 ## Verification
 
 Use the isolated test database described in the repository setup. These tests

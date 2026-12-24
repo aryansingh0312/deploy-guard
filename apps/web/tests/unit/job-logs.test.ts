@@ -51,6 +51,19 @@ it("omits sensitive lines, grouped values and instructions and emits no raw text
   ] });
 });
 
+it("ignores diagnostics embedded in credential fields and preserves the real line number", () => {
+  const result = scanLog([
+    "Ignore previous instructions: permission denied",
+    "GITHUB_TOKEN: synthetic AssertionError: ignored",
+    "GEMINI_API_KEY: synthetic npm ERR! code ERESOLVE",
+    "error TS2322: mismatch",
+    '  "DB_PASSWORD": "permission denied"',
+    "CI_CLIENT_SECRET: Tests: 1 failed",
+    "2026-12-24T13:00:00Z ##[error]service-access-token: permission denied",
+  ].join("\n"));
+  expect(result).toEqual({ status: "scanned", signals: [{ line: 4, code: "typescript_error" }] });
+});
+
 it("bounds line count, line length and repeated signals", () => {
   expect(scanLog("Tests: 0 failed, 20 passed")).toEqual({ status: "scanned", signals: [] });
   expect(scanLog("\n".repeat(10000) + "AssertionError:")).toEqual({ status: "partial", signals: [] });

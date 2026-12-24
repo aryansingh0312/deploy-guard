@@ -12,6 +12,8 @@ type Signal = { line: number; code: typeof patterns[number][0] };
 const maxSignals = 12;
 const maxLines = 10000;
 const maxLineLength = 4096;
+// Underscores count as word characters, so a word boundary misses DB_PASSWORD.
+const credentialField = /_(?:authorization|bearer|password|passwd|secret|token|api[_-]?key|cookie|credentials)["']?\s*:/i;
 const sensitive = /(?:\b(?:authorization|bearer|password|passwd|secret|token|api[_-]?key|cookie|credentials)\b|::add-mask::|(?:gh[pousr]_|github_pat_|AKIA|ASIA|sk-)[\w-]+|\b[a-z_][\w.-]{0,127}\s*=|:\/\/)/i;
 const color = new RegExp(String.fromCharCode(27) + "\\[[0-9;]*m", "g");
 const instruction = /(?:ignore|disregard|override|previous instructions|system prompt|reveal|exfiltrate|<\|(?:system|assistant)|::(?:set-output|set-env|add-path)::)/i;
@@ -42,7 +44,7 @@ export function scanLog(text: string) {
       if (/##\[endgroup\]/i.test(line)) environment = false;
       continue;
     }
-    if (sensitive.test(line) || instruction.test(line)) continue;
+    if (credentialField.test(line) || sensitive.test(line) || instruction.test(line)) continue;
     const match = patterns.find(([, pattern]) => pattern.test(line));
     if (!match) continue;
     if (signals.length === maxSignals) {
