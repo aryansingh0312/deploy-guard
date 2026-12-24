@@ -1,0 +1,76 @@
+# O10 · Choosing an investigation provider
+
+Reviewed 2026-12-24. Keep live assistance disabled. Evaluate paid Gemini
+3.1 Flash-Lite first on synthetic cases if the compatibility checks below
+pass. Claude Haiku 4.5 is a comparison candidate. No keys, billing changes
+or repository data are needed for this planning milestone.
+
+## What would a developer gain?
+
+The [provider interface](../apps/web/lib/services/investigation-provider.ts)
+asks for at most three existing categories in review order with their exact
+ordered citations. The [dashboard](../apps/web/app/(workspace)/dashboard/investigator/investigation.tsx)
+renders deterministic findings in their original order and checks highlight
+membership. Reversing the same two highlights produces the same screen.
+A model cannot discover another cause from this projection.
+
+For a first experiment, skip calls with fewer than two eligible findings.
+Compare the first suggested check against the deterministic first check
+using synthetic cases with a prewritten expected priority. Include ambiguous
+cases where abstaining is correct. Measure correct first choices, abstentions,
+rejected citations, latency and billed tokens separately. Keep deterministic
+ordering unless the model improves the review decisions. A future ranked
+view must keep each finding paired with its original check and citations.
+
+## Cost and data handling
+
+Standard text pricing in USD. The example assumes 2,048 billed input and
+256 billed output tokens per request, 1,000 calls and no extras or retries.
+
+| Candidate | Input per million | Output per million | Example cost |
+| --- | ---: | ---: | ---: |
+| [Gemini 3.1 Flash-Lite](https://ai.google.dev/gemini-api/docs/pricing) | $0.25 | $1.50 | $0.896 |
+| [Claude Haiku 4.5](https://platform.claude.com/docs/en/about-claude/pricing) | $1 | $5 | $3.328 |
+
+Multiply each token count by its rate, sum and divide by one million.
+These are estimates. Include schema overhead and any billed thinking tokens
+when comparing actual usage. A local timeout cannot guarantee zero billing.
+
+- [Google terms](https://ai.google.dev/gemini-api/terms) distinguish paid
+  service data handling from unpaid use, which can include human review.
+  Google's [abuse monitoring policy](https://ai.google.dev/gemini-api/docs/abuse-monitoring)
+  describes 55 days of retention for prompts, context and responses.
+  Use a billing-enabled project for any approved real-data evaluation.
+- [Anthropic API retention](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data)
+  generally allows up to 30 days, with exceptions. Confirm the applicable
+  account agreement before choosing either service.
+- [Google limits](https://ai.google.dev/gemini-api/docs/rate-limits) apply
+  per project. [Anthropic limits](https://platform.claude.com/docs/en/api/rate-limits)
+  depend on organization tier. Verify account quotas before a pilot.
+  Proposed initial pilot budget is 20 synthetic calls total, one at a time,
+  with no retries. Stop on rate limiting. No customer data in the pilot.
+
+## Compatibility checks before enabling an adapter
+
+1. Inspect the exact outbound projection. It includes aliases, source kinds,
+   timestamps, limitations and categories. Remove absolute times if they add
+   no ranking value. Never send raw logs, code, repository names, run IDs,
+   signed URLs, session details or credentials in a prompt.
+2. Preserve synchronous local token counting including request overhead.
+   Google's documented [countTokens](https://ai.google.dev/gemini-api/docs/tokens)
+   is a network call. It cannot fill that interface as written. Validate a
+   local counter against measured usage or explicitly review a contract
+   change before implementation. Do not substitute a character estimate.
+3. Test the exact model and schema with tools disabled. Keep the five-second
+   deadline, abort propagation, 8,192 prompt bytes and 2,048 output bytes.
+   Cap the HTTP envelope separately before parsing. Check decoded text size
+   and tokens, detect truncation and preserve the existing citation checks.
+4. Rehearse refusal, 429, timeout, malformed JSON and invented citations with
+   a fake transport. Each should leave the deterministic report available.
+   Store only reviewed category keys or bounded fallback reasons. Never log
+   provider responses or credentials.
+5. Use fresh synthetic attempts. Saved version 2 reports retain their
+   original assistance state. Do not silently regenerate historical reports.
+
+See [failure investigation](failure-investigation.md) for the evidence flow
+and the distinction between a CI diagnostic and a proven root cause.

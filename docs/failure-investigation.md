@@ -258,6 +258,12 @@ sync. It does not measure general accuracy, abstention or live provider quality.
 Assistance was disabled. After regenerating Prisma, restart long-running
 development servers so the shared client includes new models.
 
+## O10 provider planning
+
+See the [provider decision](investigation-provider-decision.md) for the
+cost comparison, retention review and proposed synthetic ranking evaluation.
+Live assistance remains disabled.
+
 ## Verification
 
 Use the isolated test database described in the repository setup. These tests
