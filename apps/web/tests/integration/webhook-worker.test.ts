@@ -4,8 +4,12 @@ import { POST } from "@/app/api/webhooks/github/route";
 import { prisma } from "@/lib/prisma";
 import { getGitHubAppConfig } from "@/lib/github/config";
 import { processNextWebhook } from "@/lib/services/webhook-worker";
+import { syncRepository } from "@/lib/services/repository-sync.service";
 import { smokeRepository } from "@/lib/dal/shadow";
-import { createWorkspaceFixture } from "../helpers/fixtures";
+import { getAssessments } from "@/lib/dal/assessments";
+import { getModelAnalytics } from "@/lib/dal/model-analytics";
+import { getOrCreateInvestigation, getSavedInvestigation } from "@/lib/dal/saved-investigations";
+import { authenticateAs, createWorkspaceFixture } from "../helpers/fixtures";
 
 vi.mock("@/lib/github/config", () => ({ getGitHubAppConfig: vi.fn() }));
 const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -77,6 +81,57 @@ async function shadowRequest() {
 const queued = { ...first, repository: repo, status: "queued", conclusion: null, run_started_at: null };
 const requested = { action: "requested", repository: repo, workflow_run: queued };
 const unavailable = { apiVersion: 1, status: "unavailable", reason: "no_eligible_model" };
+
+it("traces one signed workflow request through failure, saved investigation and review", async () => {
+  const user = await prisma.user.findFirstOrThrow();
+  const repository = await prisma.repository.findFirstOrThrow();
+  const workspaceId = repository.workspaceId;
+  await prisma.workspace.update({ where: { id: workspaceId }, data: { personalOwnerId: user.id } });
+  authenticateAs(user);
+  const selection = { repositoryId: repository.id, githubRunId: String(queued.id), attempt: 1 };
+  const review = async () => (await getAssessments(workspaceId)).items[0];
+
+  grant();
+  respond([], { workflow_runs: [] });
+  expect(await syncRepository(workspaceId, repository.id)).toMatchObject({ status: "success" });
+  expect(await getAssessments(workspaceId)).toMatchObject({ total: 0, items: [] });
+
+  await send("workflow_run", requested);
+  grant();
+  respond(queued, unavailable);
+  await processNextWebhook();
+  const before = await review();
+  expect(before).toMatchObject({ githubRunId: selection.githubRunId, attempt: 1,
+    report: { severity: "unknown" }, prediction: { label: "Unavailable" },
+    workflow: { status: "QUEUED", conclusion: null, investigation: null } });
+
+  const failure = { ...first, repository: repo, conclusion: "failure",
+    updated_at: "2026-01-01T00:05:00Z" };
+  await send("workflow_run", { action: "completed", repository: repo, workflow_run: failure });
+  grant();
+  respond(failure);
+  await processNextWebhook();
+  expect((await review()).workflow).toEqual({
+    status: "COMPLETED", conclusion: "FAILURE", investigation: "Not started",
+  });
+  expect(await prisma.investigation.count()).toBe(0);
+
+  grant();
+  respond(failure, { total_count: 1, jobs: [{ ...jobs.jobs[0], conclusion: "failure",
+    steps: [{ number: 1, status: "completed", conclusion: "failure", name: "Test" }] }] },
+    new Response(null, { status: 403 }));
+  const saved = await getOrCreateInvestigation(selection);
+  expect(saved).toMatchObject({ status: "limited", jobs: { status: "complete" },
+    log: { status: "unavailable" }, report: { category: "unknown", limitations: ["log_unavailable"] } });
+  const calls = http.mock.calls.length;
+  expect(await getSavedInvestigation(selection)).toEqual(saved);
+  expect(await review()).toMatchObject({ id: before.id, report: before.report, prediction: before.prediction,
+    workflow: { conclusion: "FAILURE", investigation: "Limited report saved" } });
+  expect((await getModelAnalytics(workspaceId, {})).counts).toEqual({
+    total: 1, checked: 1, unavailable: 1, errors: 0, outcomes: 1, pairs: 0,
+  });
+  expect(http).toHaveBeenCalledTimes(calls);
+});
 
 it("checks the original queued snapshot once despite duplicate requests", async () => {
   await send("workflow_run", requested);
