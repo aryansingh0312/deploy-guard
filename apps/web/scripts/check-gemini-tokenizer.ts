@@ -38,7 +38,7 @@ async function check() {
     async generate() { return reply; },
   });
   assert.equal(result.assistance.status, "validated");
-  assert.equal(inputTokens, 372, "Review request or schema changes against the reference tokenizer");
+  assert.equal(inputTokens, 428, "Review request or schema changes against the reference tokenizer");
   assert.ok(inputTokens > 0 && inputTokens <= investigationLimits.inputTokens);
   console.log("Offline vectors passed", vectors.length);
   console.log("Serialized request tokens", inputTokens, "synthetic reply tokens", counter.countText(reply));

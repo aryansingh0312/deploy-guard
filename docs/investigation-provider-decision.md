@@ -232,5 +232,47 @@ Keep dashboard ranking deterministic. Before considering another live trial,
 define a review policy that can be inferred from the allowed evidence, add
 permutations and abstention cases, and compare with a simple local rule.
 
+## O15 offline ordering evaluation · 2026-12-24
+
+Run the offline comparison from the repository root after tokenizer setup.
+It loads no credentials and makes no model requests.
+
+```powershell
+pnpm --filter web gemini:check
+pnpm --filter web gemini:evaluate
+```
+
+The [evaluation](../apps/web/lib/services/investigation-evaluation.ts)
+defines eight synthetic scenarios. Each is presented twice, reversing
+only the findings array. Evidence aliases, citation order within a finding,
+source facts and instructions remain identical. A changed pair means the
+first decision changed, including a switch to or from abstention.
+Invalid citations, timeouts and transport errors stop evaluation.
+
+For complete evidence from one job, the proposed policy prioritizes
+dependency resolution, then compiler diagnostics, then assertions. This
+models a workflow where installation and compilation are prerequisites.
+It abstains on competing permission or timeout signals, incomplete evidence
+or different jobs. It does not infer causality. The first-listed control
+models the behavior observed in O14. Both controls use scripted responses
+through the normal citation validator.
+
+| Offline strategy | Correct first checks | Correct abstentions | Changed pairs |
+| --- | ---: | ---: | ---: |
+| First listed | 3/8 | 0/8 | 8/8 |
+| Local policy | 8/8 | 8/8 | 0/8 |
+
+The local policy implements the synthetic rubric directly. Its score checks
+conformance, not generalization. The two presentations of a scenario are
+paired observations. The three-stage case tests reversal only.
+
+On the original four pilot cases, the local policy matched 3/3 priorities
+and 1/1 abstention. Recorded Gemini O14 decisions matched 1/3 and 0/1.
+This comparison reuses historical decisions made before the policy was
+specified in the prompt. The revised prompt has no live score. It increased
+the serialized tokenizer fixture from 372 to 428 tokens, independently
+verified with Python. The original pilot command now uses the new prompt.
+Dashboard behavior remains unchanged.
+
 See [failure investigation](failure-investigation.md) for the evidence flow
 and the distinction between a CI diagnostic and a proven root cause.
