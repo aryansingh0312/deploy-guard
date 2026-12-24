@@ -129,13 +129,16 @@ it("reads one verified failure and cites only safe signals from that job", async
   http.mockResolvedValueOnce(Response.json(jobs))
     .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location } }));
   storage.mockImplementationOnce((_url, _options, callback) => {
-    const stream = Object.assign(Readable.from([Buffer.from("SECRET=fixture\nerror TS2322: private")]),
+    const stream = Object.assign(Readable.from([Buffer.from("SECRET=fixture\nerror TS2322: private\nAssertionError: fixture")]),
       { complete: true, statusCode: 200, headers: {} });
     callback(stream);
     return stream;
   });
   const provider = { countTokens: () => 80, generate: vi.fn().mockResolvedValue(JSON.stringify({
-    version: 1, highlights: [{ category: "typescript_error", evidenceIds: ["E1", "E2"] }],
+    version: 1, highlights: [
+      { category: "failed_tests", evidenceIds: ["E1", "E3"] },
+      { category: "typescript_error", evidenceIds: ["E1", "E2"] },
+    ],
   })) };
   const result = await getOrCreateInvestigation(selection, provider);
   expect(await getSavedInvestigation(selection)).toEqual(result);
@@ -143,6 +146,10 @@ it("reads one verified failure and cites only safe signals from that job", async
     searchParams: Promise.resolve({ ...selection, attempt: "2" }),
   }));
   expect(html).toContain("Job 67 · line 2");
+  const cards = html.split("<article").slice(1);
+  expect(cards).toHaveLength(2);
+  expect(cards[0]).toMatch(/priority 1.*failed tests.*Job 67 · line 3.*Inspect the failing assertion/);
+  expect(cards[1]).toMatch(/priority 2.*typescript error.*Job 67 · line 2.*Inspect the first compiler/);
   expect(html).toContain("Next check");
   expect(html).toContain("Root cause unconfirmed");
   expect(html).not.toMatch(/Start investigation|SECRET|fixture|private/);
@@ -150,20 +157,28 @@ it("reads one verified failure and cites only safe signals from that job", async
   expect(provider.generate).toHaveBeenCalledTimes(1);
   expect(http).toHaveBeenCalledTimes(6);
   const row = await prisma.investigation.findFirstOrThrow();
-  expect(row.highlights).toEqual(["typescript_error"]);
+  expect(row.highlights).toEqual(["failed_tests", "typescript_error"]);
   expect(JSON.stringify(row)).not.toMatch(/fixture|private|SECRET|sig=|temporary/);
   expect(result).toMatchObject({ assistance: { status: "validated", highlights: [{
+    category: "failed_tests", evidenceIds: ["job:1234:2:67", "job:1234:2:67:line:3"],
+  }, {
     category: "typescript_error", evidenceIds: ["job:1234:2:67", "job:1234:2:67:line:2"],
   }] } });
   expect(provider.generate.mock.calls[0][0].context).not.toMatch(/fixture|private|SECRET|sig=|job:1234/);
   expect(result).toMatchObject({ report: {
     version: 2, method: "deterministic", category: "typescript_error",
-    findings: [{ category: "typescript_error", evidenceIds: ["job:1234:2:67", "job:1234:2:67:line:2"] }],
+    findings: [
+      { category: "typescript_error", evidenceIds: ["job:1234:2:67", "job:1234:2:67:line:2"] },
+      { category: "failed_tests", evidenceIds: ["job:1234:2:67", "job:1234:2:67:line:3"] },
+    ],
     locations: [{ jobEvidenceId: "job:1234:2:67", stepEvidenceIds: ["job:1234:2:67:step:2"] }],
     unknowns: ["root_cause"], plausibleCauses: [],
   } });
   expect(result).toMatchObject({ log: { status: "scanned", jobEvidenceId: "job:1234:2:67",
-    signals: [{ id: "job:1234:2:67:line:2", code: "typescript_error", line: 2 }] } });
+    signals: [
+      { id: "job:1234:2:67:line:2", code: "typescript_error", line: 2 },
+      { id: "job:1234:2:67:line:3", code: "failed_tests", line: 3 },
+    ] } });
   expect(JSON.stringify(result)).not.toMatch(/fixture|private|SECRET|sig=/);
   expect(http.mock.calls[5][0]).toBe("https://api.github.com/repos/dev/demo/actions/jobs/67/logs");
   expect(storage).toHaveBeenCalledTimes(1);

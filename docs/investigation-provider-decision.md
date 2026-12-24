@@ -11,16 +11,39 @@ The [provider interface](../apps/web/lib/services/investigation-provider.ts)
 asks for at most three existing categories in review order with their exact
 ordered citations. The [dashboard](../apps/web/app/(workspace)/dashboard/investigator/investigation.tsx)
 renders deterministic findings in their original order and checks highlight
-membership. Reversing the same two highlights produces the same screen.
+membership in the O10 baseline. O11 now displays validated selections in
+priority order. The live adapter remains disabled.
 A model cannot discover another cause from this projection.
 
-For a first experiment, skip calls with fewer than two eligible findings.
+Skip calls with fewer than two eligible findings.
 Compare the first suggested check against the deterministic first check
 using synthetic cases with a prewritten expected priority. Include ambiguous
 cases where abstaining is correct. Measure correct first choices, abstentions,
-rejected citations, latency and billed tokens separately. Keep deterministic
-ordering unless the model improves the review decisions. A future ranked
-view must keep each finding paired with its original check and citations.
+rejected citations, latency and billed tokens separately. Keep live assistance
+disabled until the model improves the review decisions.
+
+## O11 synthetic comparison
+
+The [scripted test](../apps/web/tests/unit/investigation-provider.test.ts)
+assumes a compiler failure blocks an accurate test rerun. Its reference
+answer is therefore the compiler check. This is a fixture assumption and
+does not imply that compiler errors always deserve priority.
+
+| Scenario | Deterministic first | Scripted first | Effect |
+| --- | --- | --- | --- |
+| Assertion appears first | Assertion | Compiler | Improvement |
+| Compiler appears first | Compiler | Assertion | Regression |
+| Compiler stays first | Compiler | Compiler | Unchanged |
+
+Both orders match the reference in two of three scripted cases. This tests
+the comparison logic only. No model was queried. A separate abstention case
+preserves the original order, as do invalid citations and timeouts.
+
+Run from the repository root with Node and pnpm available.
+
+```powershell
+pnpm --filter web exec vitest run tests/unit/investigation-provider.test.ts
+```
 
 ## Cost and data handling
 

@@ -1,4 +1,5 @@
 import { refresh } from "next/cache";
+import { reviewOrder } from "@/lib/services/investigation-provider";
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
 import { investigationInput } from "@/lib/ci/investigation";
@@ -93,13 +94,12 @@ export async function Investigation({ searchParams }: Props) {
       </p>}
     </section>
     <h2 className="font-heading text-xl font-semibold">Findings and next checks</h2>
-    {report.findings.map((finding, i) => <article key={finding.category} className="space-y-3 rounded-xl border bg-card p-5">
+    {reviewOrder(report, assistance).map(({ finding, check, rank }) => <article key={finding.category} className="space-y-3 rounded-xl border bg-card p-5">
+      {rank !== undefined && <p className="text-sm font-medium text-primary">Provider review priority {rank}</p>}
       <h3 className="font-semibold capitalize">{finding.category.replaceAll("_", " ")}</h3>
       <p>{finding.observation}</p>
       <p className="font-mono text-xs text-muted-foreground">{finding.evidenceIds.map(citation).join(" / ")}</p>
-      <p className="border-l-2 border-primary pl-3"><strong>Next check</strong> · {report.suggestedChecks[i].text}</p>
-      {assistance.status === "validated" && assistance.highlights.some(h => h.category === finding.category) &&
-        <p className="text-sm text-primary">Highlighted by provider</p>}
+      <p className="border-l-2 border-primary pl-3"><strong>Next check</strong> · {check.text}</p>
     </article>)}
     <section className="space-y-2 text-sm">
       <h2 className="font-heading text-lg font-semibold">Evidence coverage</h2>

@@ -264,6 +264,15 @@ See the [provider decision](investigation-provider-decision.md) for the
 cost comparison, retention review and proposed synthetic ranking evaluation.
 Live assistance remains disabled.
 
+## O11 review order
+
+For validated selections, the dashboard shows numbered provider priorities
+first. Each card keeps the observation, evidence and next check from its
+original position. Unselected findings follow in their original order.
+Priority describes review order only. The primary category and saved version
+2 report remain unchanged. Reports with fewer than two findings skip ranking.
+Without a provider, the dashboard continues to show deterministic findings.
+
 ## Verification
 
 Use the isolated test database described in the repository setup. These tests

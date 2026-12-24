@@ -121,11 +121,22 @@ export function restoreAssistance(report: Report, saved: {
   return { status: "validated", highlights } as const;
 }
 
+// Pair before sorting. Report order is part of the saved evidence contract.
+export function reviewOrder(report: Report, assistance: NonNullable<ReturnType<typeof restoreAssistance>>) {
+  const ranks = new Map<string, number>();
+  if (assistance.status === "validated") {
+    assistance.highlights.forEach((item, index) => ranks.set(item.category, index + 1));
+  }
+  return report.findings.map((finding, index) => ({
+    finding, check: report.suggestedChecks[index], rank: ranks.get(finding.category),
+  })).sort((a, b) => (a.rank ?? ranks.size + 1) - (b.rank ?? ranks.size + 1));
+}
+
 export async function explainFailure(source: FailureEvidence, provider?: InvestigationProvider) {
   const report = analyzeFailure(source);
   const fallback = (reason: Reason) => ({ report, assistance: { status: "fallback", reason } } as const);
   if (!provider) return fallback("disabled");
-  if (report.category === "unknown") return fallback("insufficient_evidence");
+  if (report.findings.length < 2 || report.category === "unknown") return fallback("insufficient_evidence");
 
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
