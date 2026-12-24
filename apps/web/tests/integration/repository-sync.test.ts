@@ -1,4 +1,5 @@
-import { generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync, randomUUID } from "node:crypto";
+import { checkDependencyPaths } from "@/actions/dependencies";
 import { afterEach, expect, it, vi } from "vitest";
 import { revalidatePath } from "next/cache";
 import { syncConnectedRepository } from "@/actions/repositories";
@@ -54,6 +55,46 @@ function grant(metadata = repo) {
   { total_count: 1, repositories: [metadata] });
 }
 afterEach(() => vi.unstubAllGlobals());
+
+it("returns only dependency paths at the assessment revision and rejects foreign snapshots", async () => {
+  const { sync, where } = await setup();
+  const detail = { ...pr, base: { ...pr.base, sha: "b".repeat(40) },
+    head: { ...pr.head, sha: "a".repeat(40) }, changed_files: 3 };
+  grant();
+  respond([detail], detail, { workflow_runs: [] });
+  await sync();
+  const foreign = await createWorkspaceFixture("outside");
+  const snapshot = (repositoryId: string) => prisma.featureSnapshot.create({ data: {
+    repositoryId, githubRunId: "1", workflowId: "2", headSha: detail.head.sha, attempt: 1,
+    requestDelivery: randomUUID(), cutoff: new Date(), schemaVersion: 1, coverage: "partial",
+    trigger: "pull_request", pullNumber: 1, pullBaseSha: detail.base.sha, pullHeadSha: detail.head.sha,
+    assessment: { create: { stage: "PRE_RUN", severity: "unknown", ruleVersion: 1, findings: [] } },
+  } });
+  const local = await snapshot(where.id);
+  const other = await snapshot(foreign.repository.id);
+  http.mockClear();
+  expect(await checkDependencyPaths(other.id)).toEqual({ status: "unavailable" });
+  expect(await checkDependencyPaths("invalid")).toEqual({ status: "unavailable" });
+  expect(http).not.toHaveBeenCalled();
+  const files = [
+    { filename: "docs/moved", previous_filename: "web/package.json", status: "renamed", additions: 1, deletions: 1 },
+    { filename: "pnpm-lock.yaml", status: "modified", additions: 1, deletions: 0, patch: "private" },
+    { filename: "private.ts", status: "modified", additions: 0, deletions: 0 },
+  ];
+  grant();
+  respond(detail, files, detail);
+  expect(await checkDependencyPaths(local.id)).toEqual({ status: "complete", truncated: false, paths: [
+    { path: "web/package.json", kind: "Manifest", change: "renamed from" },
+    { path: "pnpm-lock.yaml", kind: "Lockfile", change: "modified" },
+  ] });
+  grant();
+  respond(detail, [files[2]], detail);
+  expect(await checkDependencyPaths(local.id)).toEqual({ status: "partial", paths: [], truncated: false });
+  const moved = { ...detail, base: { sha: "c".repeat(40) } };
+  grant();
+  respond(moved, files, moved);
+  expect(await checkDependencyPaths(local.id)).toEqual({ status: "unavailable" });
+});
 
 it("collects only connected PR metadata and denies other workspaces before GitHub access", async () => {
   const { workspaceId, sync, stored } = await setup();

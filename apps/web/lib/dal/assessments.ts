@@ -63,6 +63,7 @@ export async function getAssessments(workspaceId: string, params: SearchParams =
   await requireWorkspacePermission(workspaceId, "assessment:read");
   await requireWorkspacePermission(workspaceId, "repository:read");
   const repositoryId = getSingleParam(params.repository) || undefined;
+  const snapshotId = getSingleParam(params.snapshot) || undefined;
   const filter = severity.safeParse(getSingleParam(params.severity)).data;
   const coverage = inputs.shape.coverage.safeParse(getSingleParam(params.coverage)).data;
   const repositories = await prisma.repository.findMany({
@@ -70,7 +71,7 @@ export async function getAssessments(workspaceId: string, params: SearchParams =
   });
   const pageSize = 5;
   const where = {
-    stage: "PRE_RUN", severity: filter, snapshot: { repositoryId, coverage, repository: { workspaceId } },
+    stage: "PRE_RUN", snapshotId, severity: filter, snapshot: { repositoryId, coverage, repository: { workspaceId } },
   };
   const total = await prisma.riskAssessment.count({ where });
   const totalPages = Math.ceil(total / pageSize);
@@ -126,7 +127,7 @@ export async function getAssessments(workspaceId: string, params: SearchParams =
     return { id: snapshotId, repository, cutoff, githubRunId, attempt: snapshot.attempt, headSha, pullNumber, trigger, report,
       workflow, prediction: predictionSummary(snapshot.predictions[0]) };
   });
-  return { items, repositories, repositoryId, severity: filter, coverage, page, pageSize, total, totalPages };
+  return { items, repositories, repositoryId, snapshotId, severity: filter, coverage, page, pageSize, total, totalPages };
 }
 
 export type AssessmentItem = Awaited<ReturnType<typeof getAssessments>>["items"][number];

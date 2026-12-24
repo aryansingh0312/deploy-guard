@@ -26,11 +26,12 @@ async function Content({ searchParams }: Props) {
   const result = await getAssessments(workspace.id, await searchParams);
   const { items, repositories, repositoryId, severity, page, pageSize, total, totalPages } = result;
   const { coverage } = result;
-  const filtered = Boolean(repositoryId || severity || coverage);
+  const filtered = Boolean(repositoryId || severity || coverage || result.snapshotId);
   return (
     <div className="space-y-6">
       <PageHeader title="Risk assessments"
         description="Severity comes from review rules applied at the request cutoff. Unknown means the evidence was incomplete. ML prediction status is shown separately." />
+      {result.snapshotId && <p className="text-sm">Showing one selected assessment. Apply filters to search all assessments.</p>}
       <Form action={route} key={JSON.stringify([repositoryId, severity, coverage])}
         className="flex flex-col gap-3 rounded-xl border bg-card p-4 sm:flex-row sm:flex-wrap sm:items-end">
         <label className="min-w-0 flex-1 space-y-2 text-sm font-medium">

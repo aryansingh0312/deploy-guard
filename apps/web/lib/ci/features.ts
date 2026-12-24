@@ -34,18 +34,29 @@ const categories = {
   tests: /(^|\/)(tests?|__tests__|specs?)\/|(^|\/)test_[^/]+\.py$|[._](test|spec)\.[^/]+$/i,
   ci: /^\.github\/workflows\/[^/]+\.ya?ml$/,
   config: /(^|\/)(tsconfig(?:\.[^/]+)?\.json|[^/]+\.config\.[^/]+|Dockerfile|compose\.ya?ml|\.npmrc)$/i,
-  dependencies: /(^|\/)(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|requirements\.txt|pyproject\.toml|poetry\.lock|go\.mod|go\.sum|Cargo\.toml|Cargo\.lock)$/,
 };
 
+export function dependencyKind(path: string) {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  if (["package.json", "requirements.txt", "pyproject.toml", "go.mod", "Cargo.toml"].includes(name)) {
+    return "Manifest";
+  }
+  if (["package-lock.json", "pnpm-lock.yaml", "yarn.lock", "poetry.lock", "go.sum", "Cargo.lock"].includes(name)) {
+    return name === "go.sum" ? "Checksums" : "Lockfile";
+  }
+  return null;
+}
+
 export function classifyFiles(data: FileChanges) {
-  const touched = (pattern: RegExp) => {
-    const found = data.files.some(file => pattern.test(file.path) ||
-      (file.status === "renamed" && file.previousPath !== null && pattern.test(file.previousPath)));
+  const touched = (pattern: RegExp | typeof dependencyKind) => {
+    const matches = (path: string) => typeof pattern === "function" ? pattern(path) : pattern.test(path);
+    const found = data.files.some(file => matches(file.path) ||
+      (file.status === "renamed" && file.previousPath !== null && matches(file.previousPath)));
     return found ? true : data.status === "complete" ? false : null;
   };
   return {
     tests: touched(categories.tests), ci: touched(categories.ci),
-    config: touched(categories.config), dependencies: touched(categories.dependencies),
+    config: touched(categories.config), dependencies: touched(dependencyKind),
   };
 }
 

@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { AssessmentCard } from "@/components/dashboard/assessment-card";
 import { getAssessments } from "@/lib/dal/assessments";
+import { getDependencyHistory } from "@/lib/dal/dependencies";
 import { assessPreRun } from "@/lib/ci/rules";
 import { reportVersion } from "@/lib/ci/saved-investigation";
 import { prisma } from "@/lib/prisma";
@@ -11,9 +12,10 @@ import { getRepositories } from "@/lib/dal/repositories";
 import { getPullRequests } from "@/lib/dal/pull-requests";
 import { authenticateAs, createPullRequestFixture, createWorkspaceFixture } from "../helpers/fixtures";
 
-async function record(repositoryId: string, number: number, churn: number | null, invalid = false) {
+async function record(repositoryId: string, number: number, churn: number | null, invalid = false,
+  dependencies: boolean | null = null) {
   const features = { schemaVersion: 1, coverage: churn === null ? "unavailable" : "partial",
-    churn, ci: null, dependencies: null } as const;
+    churn, ci: null, dependencies } as const;
   const { stage, ruleVersion, findings, severity } = assessPreRun(features);
   return prisma.featureSnapshot.create({ data: {
     repositoryId, githubRunId: String(number), workflowId: "55", headSha: "a".repeat(40),
@@ -23,6 +25,26 @@ async function record(repositoryId: string, number: number, churn: number | null
       findings: invalid ? [{ action: "unsafe stored advice" }] : findings } },
   } });
 }
+
+it("paginates scoped dependency signals and opens only the selected assessment", async () => {
+  const a = await createWorkspaceFixture("dependencies");
+  const b = await createWorkspaceFixture("foreign-dependencies");
+  const foreign = await record(b.repository.id, 1, 1, false, true);
+  const changed = await record(a.repository.id, 1, 1, false, true);
+  for (let n = 2; n <= 11; n++) await record(a.repository.id, n, null);
+  authenticateAs(a.user);
+  expect(await getDependencyHistory(a.workspace.id, { page: "2" })).toMatchObject({
+    total: 11, totalPages: 2, items: [{ id: changed.id }],
+  });
+  expect(await getDependencyHistory(a.workspace.id, { view: "changed" })).toMatchObject({
+    total: 1, items: [{ id: changed.id, dependencies: true, coverage: "partial" }],
+  });
+  expect(await getAssessments(a.workspace.id, { snapshot: changed.id })).toMatchObject({
+    total: 1, items: [{ id: changed.id, report: { evidence: { dependencies: true } } }],
+  });
+  expect((await getAssessments(a.workspace.id, { snapshot: foreign.id })).total).toBe(0);
+  await expect(getDependencyHistory(b.workspace.id, {})).rejects.toThrow();
+});
 
 it("scopes list, count and options to the workspace, including supplied repository IDs", async () => {
   const a = await createWorkspaceFixture("a");
