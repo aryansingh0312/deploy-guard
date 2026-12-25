@@ -1,0 +1,39 @@
+name: Code quality
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Install locked dependencies
+        run: |
+          corepack enable pnpm
+          pnpm install --frozen-lockfile
+      - name: Generate Prisma Client
+        # Prisma loads this setting during generation. No database is needed.
+        env:
+          DATABASE_URL: postgresql://localhost:5432/unused
+        run: pnpm --filter web exec prisma generate
+      - name: Generate Next.js route types
+        run: pnpm --filter web exec next typegen
+      - name: Lint
+        run: pnpm lint
+      - name: Check TypeScript
+        run: pnpm --filter web exec tsc --noEmit
+      - name: Run unit tests
+        run: pnpm test
