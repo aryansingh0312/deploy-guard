@@ -7,7 +7,8 @@ SUCCESS. It says nothing about production outages. Track excluded outcomes
 alongside coverage so users can judge how representative this target is.
 
 DeployGuard records eligible observations and deterministic review findings.
-Publishing predictions, collecting labels and serving a model remain future work.
+It tracks CI outcomes and prediction check availability. Live probability
+scoring remains disabled. See the [evaluation and release criteria](ml-evaluation.md).
 
 ## Prediction attempt storage (N3)
 
