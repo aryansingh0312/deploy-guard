@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start",
+    "start": "node --conditions=react-server --import tsx scripts/check-web-environment.ts && next start",
     "lint": "eslint",
     "github:check": "node --conditions=react-server --import tsx scripts/check-github-config.ts",
     "github:verify": "node --conditions=react-server --import tsx scripts/verify-github-app.ts",
@@ -27,6 +27,7 @@
     "@auth/prisma-adapter": "^2.11.3",
     "@base-ui/react": "^1.9.0",
     "@huggingface/tokenizers": "0.3.0",
+    "@next/env": "16.5.1",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
     "class-variance-authority": "^0.7.1",

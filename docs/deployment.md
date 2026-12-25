@@ -49,6 +49,21 @@ five App settings. Do not copy OAuth credentials into the worker. Leave
 `GEMINI_API_KEY`, `DEPLOYGUARD_ML_URL` and `DEPLOYGUARD_ML_TOKEN` unset for
 this rollout. Never expose secrets through `NEXT_PUBLIC_*`.
 
+### Startup checks
+
+Use `pnpm start` for Web. It loads the production environment with `@next/env`
+and checks it before launching Next.js. Running `next start` directly bypasses
+this check. Use an HTTPS origin without a path, query or credentials for
+`AUTH_URL`. Generate a random `AUTH_SECRET` with at least 32 characters.
+Local `pnpm --filter web dev` still supports HTTP and partial configuration.
+
+Both services check the PostgreSQL URL and GitHub App settings, including
+parsing the RSA signing key. Only Web requires OAuth and webhook secrets.
+The worker checks the optional ML URL and token together before polling.
+If startup fails, correct the named variables on that service and redeploy.
+Never paste their values into logs. These checks validate format only.
+Verify database connectivity, sign-in and webhook delivery separately.
+
 ## Rollout and checks
 
 1. Provision persistent PostgreSQL. Verify the private hostname, TLS and backup

@@ -1,15 +1,16 @@
 import "dotenv/config";
 import { setTimeout as delay } from "node:timers/promises";
 import { prisma } from "../lib/prisma";
-import { getGitHubAppConfig } from "../lib/github/config";
+import { validateEnvironment } from "../lib/environment";
 import { processNextWebhook } from "../lib/services/webhook-worker";
+
+validateEnvironment("worker");
 
 let stopping = false;
 process.on("SIGTERM", () => { stopping = true; });
 process.on("SIGINT", () => { stopping = true; });
 
 async function run() {
-  getGitHubAppConfig();
   const once = process.argv.includes("--once");
   do {
     const claimed = await processNextWebhook();

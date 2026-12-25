@@ -2,7 +2,7 @@ import "server-only";
 
 import { z } from "zod";
 
-const config = z.object({
+export const mlConfig = z.object({
   origin: z.string().refine((value) => {
     if (!URL.canParse(value)) return false;
     const url = new URL(value);
@@ -67,7 +67,7 @@ async function request<T>(
   const origin = process.env.DEPLOYGUARD_ML_URL;
   const token = process.env.DEPLOYGUARD_ML_TOKEN;
   if (!origin && !token) return failure("not_configured");
-  const parsed = config.safeParse({ origin, token });
+  const parsed = mlConfig.safeParse({ origin, token });
   if (!parsed.success) return failure("invalid_config");
 
   const signal = AbortSignal.timeout(4000);

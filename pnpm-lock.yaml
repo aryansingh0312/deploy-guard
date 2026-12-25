@@ -200,6 +200,9 @@ importers:
       '@huggingface/tokenizers':
         specifier: 0.3.0
         version: 0.3.0
+      '@next/env':
+        specifier: 16.5.1
+        version: 16.5.1
       '@prisma/adapter-pg':
         specifier: 7.10.1
         version: 7.10.1
