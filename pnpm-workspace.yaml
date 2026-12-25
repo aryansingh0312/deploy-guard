@@ -2,7 +2,10 @@ packages:
   - "apps/*"
   - "packages/*"
 
-
+# Remove when Prisma updates its exact pins for GHSA-7589-6fvf-x4pw and GHSA-f763-mv98-7rv9.
+overrides:
+  "@prisma/config@7.10.1>effect": 3.22.1
+  "prisma@7.10.1>mysql2": 3.25.0
 
 allowBuilds:
   "@prisma/engines": true
