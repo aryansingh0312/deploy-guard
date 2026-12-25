@@ -1,8 +1,9 @@
 # GHALogs metadata audit
 
 This local research tool screens the [GHALogs archive](https://doi.org/10.5281/zenodo.10154920)
-for a retrospective CI experiment. It does not feed DeployGuard's dashboard,
-or write to PostgreSQL. M2.2 trains models locally in memory.
+for a retrospective CI experiment. Training runs locally in memory without
+writing to PostgreSQL. [Model Analytics](../apps/web/components/dashboard/model-analytics.tsx)
+reads the committed aggregate evaluation separately from live workspace data.
 
 ## Reproduce from the repository root
 

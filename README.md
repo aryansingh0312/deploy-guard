@@ -29,6 +29,12 @@ The [illustrated walkthrough](docs/product-tour.md) follows a push through the d
 | ML probability | Live scoring is disabled. Model Analytics separates coverage from scored outcomes. The [offline baseline](docs/model-card.md) flagged every pull request run and missed every push failure on both held-out partitions. |
 | Investigation | Deterministic checks use evidence collected after failure. Live Gemini assistance is disabled. Findings leave the earlier assessment unchanged. |
 
+### Why live scoring is off
+
+In the chronological test, the offline model caught 67.25% of failures but generated 52,883 false alerts. At the selected threshold, it flagged every pull request run and missed every push failure. In a separate synthetic investigation pilot, Gemini picked a finding even when the evidence called for abstaining.
+
+[Explore the evaluation, error counts and release criteria](docs/ml-evaluation.md)
+
 ## How it works
 
 **Explore the architecture** · [System overview](docs/architecture.md#system-overview) · [Database relationships](docs/architecture.md#database-relationships) · [Webhook sequence](docs/architecture.md#webhook-sequence) · [Risk assessment](docs/architecture.md#risk-assessment)
