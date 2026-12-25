@@ -25,6 +25,8 @@ DeployGuard helps developers review a change before GitHub Actions finishes and 
 
 ## How it works
 
+**Explore the architecture** · [System overview](docs/architecture.md#system-overview) · [Database relationships](docs/architecture.md#database-relationships) · [Webhook sequence](docs/architecture.md#webhook-sequence) · [Risk assessment](docs/architecture.md#risk-assessment)
+
 DeployGuard runs a **Next.js 16 web service** and a **Node.js worker** on Railway. Both use TypeScript and Prisma 7 with PostgreSQL 17. The web service handles Auth.js sessions, workspace authorization and signed webhook intake. The worker processes stored deliveries independently of the HTTP request.
 
 | Component | Responsibility |
