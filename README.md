@@ -11,6 +11,10 @@ DeployGuard helps developers review a change before GitHub Actions finishes and 
 
 ## Follow one workflow run
 
+The [illustrated walkthrough](docs/product-tour.md) follows a push through the dashboard. The workflow passed, but the earlier assessment stayed **Unknown** because change evidence was unavailable.
+
+[![DeployGuard assessment showing unknown severity, no prediction attempt and a successful workflow](docs/screenshots/assessments.png)](docs/product-tour.md#3-review-the-evidence-available-before-the-outcome)
+
 1. **Connect a repository.** Sign in with GitHub, open **Settings → Integrations** and install the GitHub App. Choose an authorized repository under **Repositories** and sync its history. Installation depends on access to the registered GitHub App.
 2. **Review the change.** Open **Assessments** for an eligible push or pull request. Inspect the available change and dependency evidence, missing inputs and suggested review actions. A manual history sync cannot recreate what was known before a run.
 3. **Compare attempts.** Open **CI History** from the assessment. A rerun keeps the same GitHub run ID but gets a new attempt number. Check both before comparing results.
