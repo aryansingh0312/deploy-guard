@@ -37,3 +37,20 @@ jobs:
         run: pnpm --filter web exec tsc --noEmit
       - name: Run unit tests
         run: pnpm test
+      - name: Start isolated PostgreSQL
+        id: postgres
+        run: pnpm db:test:up
+      - name: Apply migrations and run integration tests
+        env:
+          # Disposable credentials from compose.test.yaml on this runner only.
+          DATABASE_URL: postgresql://deployguard_test:deployguard_test_password@127.0.0.1:5434/deployguard_test
+        run: |
+          pnpm db:test:migrate
+          pnpm test:integration
+      - name: Remove test database
+        if: always() && steps.postgres.outcome != 'skipped'
+        run: pnpm db:test:down
+      - name: Build production web app
+        env:
+          DATABASE_URL: postgresql://localhost:5432/unused
+        run: pnpm run build
