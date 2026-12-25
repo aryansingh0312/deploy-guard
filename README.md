@@ -5,7 +5,9 @@
 
 DeployGuard helps developers review a change before GitHub Actions finishes and investigate a failure afterward. It keeps the original assessment, the CI outcome and the investigation together so you can see **what was known at each point in time**.
 
-[Open DeployGuard](https://deployguard-production-66767627.up.railway.app) · [Try the local walkthrough](#try-the-local-walkthrough) · [Read the model card](docs/model-card.md)
+[Open DeployGuard](https://deployguard-production-66767627.up.railway.app) · [Product tour](docs/product-tour.md) · [Try the local walkthrough](#try-the-local-walkthrough) · [Read the model card](docs/model-card.md)
+
+[![DeployGuard landing page with Get started and Explore platform buttons](docs/screenshots/landing.png)](docs/product-tour.md)
 
 ## Follow one workflow run
 
